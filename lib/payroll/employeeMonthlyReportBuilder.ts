@@ -59,14 +59,31 @@ export function parseMonthParam(monthParam: string): { year: number; month: numb
   return { year, month }
 }
 
-export function parseDateRangeParams(startDateStr: string, endDateStr: string): { periodStart: Date; periodEnd: Date } {
-  const startDate = new Date(startDateStr)
-  const endDate = new Date(endDateStr)
+/**
+ * Parse YYYY-MM-DD as a LOCAL calendar date (server TZ = America/New_York).
+ * `new Date('2026-11-30')` would be UTC midnight, which is Nov 29 19:00 in
+ * New York — that shifted the end of the range back a day and dropped every
+ * entry on the last selected date.
+ */
+function parseLocalDateOnly(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
+  if (!match) return null
+  const y = Number(match[1])
+  const m = Number(match[2])
+  const d = Number(match[3])
+  const date = new Date(y, m - 1, d)
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return null
+  return date
+}
 
-  if (Number.isNaN(startDate.getTime())) {
+export function parseDateRangeParams(startDateStr: string, endDateStr: string): { periodStart: Date; periodEnd: Date } {
+  const startDate = parseLocalDateOnly(startDateStr)
+  const endDate = parseLocalDateOnly(endDateStr)
+
+  if (!startDate) {
     throw new Error('Invalid startDate format. Use YYYY-MM-DD')
   }
-  if (Number.isNaN(endDate.getTime())) {
+  if (!endDate) {
     throw new Error('Invalid endDate format. Use YYYY-MM-DD')
   }
 

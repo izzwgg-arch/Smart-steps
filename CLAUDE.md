@@ -84,6 +84,14 @@ Server layout — **verified live on 2026-09-23** (hostname `vmi3008231`):
   - `INVOICE_GENERATION_SCHEDULE = '0 7 * * 2'` — Tuesdays 07:00 ET.
   - `SCHEDULED_EMAIL_CHECK_SCHEDULE = '* * * * *'` — every minute.
   `README.md`'s "Fridays at 4:00 PM ET" is **wrong**; the code is authoritative.
+- **Date-only strings are a timezone trap.** The app runs with
+  `TZ=America/New_York`, and payroll dates are stored as local midnight
+  (`PayrollImportRow.workDate` = `05:00Z`/`04:00Z`). `new Date('2026-11-30')`
+  is UTC midnight = Nov 29 7 PM in New York, so it shifts a day back. Parse
+  `YYYY-MM-DD` with `new Date(y, m - 1, d)` instead. This is what dropped the
+  last selected day (e.g. the 30th) from the per-employee payroll report until
+  2026-12-01 (`parseDateRangeParams` in
+  `lib/payroll/employeeMonthlyReportBuilder.ts`).
 
 **`deploy/pm2.config.js` does not describe the live process.** It specifies
 cluster mode, 2 instances and `/var/log/aplus-center/*` logs; the live process
