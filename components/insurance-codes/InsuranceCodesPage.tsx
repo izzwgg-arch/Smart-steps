@@ -24,6 +24,75 @@ interface ClientOption {
 interface InsuranceOption {
   id: string
   name: string
+  regularUnitMinutes?: number | null
+  bcbaUnitMinutes?: number | null
+}
+
+type AmountMode = 'units' | 'hours'
+
+// Mirrors getAuthUnitMinutes in lib/insuranceCodes/calcUsage.ts so the form's
+// hours <-> units conversion matches what the usage numbers are computed with.
+const unitMinutesFor = (insurance: InsuranceOption | undefined, appliesTo: string) => {
+  if (appliesTo === 'BCBA') {
+    return insurance?.bcbaUnitMinutes || insurance?.regularUnitMinutes || 15
+  }
+  return insurance?.regularUnitMinutes || insurance?.bcbaUnitMinutes || 15
+}
+
+const unitsToHours = (units: number, unitMinutes: number) => (units * unitMinutes) / 60
+
+const formatHours = (hours: number) => {
+  const rounded = Math.round(hours * 100) / 100
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} hrs`
+}
+
+const formatUnits = (units: number) => {
+  const rounded = Math.round(units * 100) / 100
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} units`
+}
+
+const daysBetween = (fromDateOnly: string, toDateOnly: string) =>
+  Math.round(
+    (parseDateOnlyToLocal(toDateOnly).getTime() - parseDateOnlyToLocal(fromDateOnly).getTime()) / 86_400_000
+  )
+
+interface AuthStatus {
+  label: string
+  className: string
+}
+
+const LOW_BALANCE_FRACTION = 0.2
+const EXPIRING_SOON_DAYS = 14
+
+const getAuthStatus = (auth: Authorization, today: string): AuthStatus => {
+  const authorized = auth.authorizedUnits
+  const used = auth.usedUnitsAuthRange || 0
+  const remaining = authorized - used
+  const unitMinutes = auth.unitMinutes || 15
+
+  if (!auth.isActive) return { label: 'Inactive', className: 'bg-gray-100 text-gray-600' }
+  if (auth.endDate < today) {
+    return remaining < 0
+      ? { label: `Expired · over by ${formatHours(unitsToHours(-remaining, unitMinutes))}`, className: 'bg-red-100 text-red-800' }
+      : { label: 'Expired', className: 'bg-gray-100 text-gray-600' }
+  }
+  if (remaining < 0) {
+    return { label: `Over by ${formatHours(unitsToHours(-remaining, unitMinutes))}`, className: 'bg-red-100 text-red-800' }
+  }
+  if (remaining === 0) return { label: 'Used up', className: 'bg-red-100 text-red-800' }
+  if (auth.startDate > today) return { label: 'Not started', className: 'bg-blue-100 text-blue-800' }
+  if (remaining / authorized < LOW_BALANCE_FRACTION) {
+    return { label: 'Running low', className: 'bg-amber-100 text-amber-800' }
+  }
+  const daysLeft = daysBetween(today, auth.endDate)
+  if (daysLeft <= EXPIRING_SOON_DAYS) {
+    return {
+      label: daysLeft === 0 ? 'Ends today' : `Ends in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`,
+      className: 'bg-amber-100 text-amber-800',
+    }
+  }
+  if (auth.hasOverlap) return { label: 'Overlap Warning', className: 'bg-amber-100 text-amber-800' }
+  return { label: 'Active', className: 'bg-green-100 text-green-800' }
 }
 
 interface Authorization {
@@ -43,6 +112,9 @@ interface Authorization {
   insurance: { id: string; name: string }
   usedUnitsAuthRange?: number
   remainingUnitsAuthRange?: number
+  usedUnitsWeek?: number
+  usedUnitsMonth?: number
+  unitMinutes?: number
   hasOverlap?: boolean
 }
 
@@ -68,7 +140,12 @@ interface AuthorizationFormState {
   isActive: boolean
 }
 
-export function InsuranceCodesPage() {
+interface InsuranceCodesPageProps {
+  /** When set, the page is embedded on a client's page: locked to this client. */
+  fixedClientId?: string
+}
+
+export function InsuranceCodesPage({ fixedClientId }: InsuranceCodesPageProps = {}) {
   const [authorizations, setAuthorizations] = useState<Authorization[]>([])
   const [clients, setClients] = useState<ClientOption[]>([])
   const [insurances, setInsurances] = useState<InsuranceOption[]>([])
@@ -79,9 +156,12 @@ export function InsuranceCodesPage() {
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null)
   const [serviceTypeSummary, setServiceTypeSummary] = useState<Record<string, { used: number; remaining: number }>>({})
   const [serviceTypeBreakdown, setServiceTypeBreakdown] = useState<Record<string, any>>({})
-  const [selectedClientId, setSelectedClientId] = useState<string>('')
+  const [selectedClientId, setSelectedClientId] = useState<string>(fixedClientId || '')
   const [selectedInsuranceId, setSelectedInsuranceId] = useState<string>('')
   const [showFullCpt, setShowFullCpt] = useState(false)
+  const [amountMode, setAmountMode] = useState<AmountMode>('hours')
+  const [authorizedHours, setAuthorizedHours] = useState('')
+  const today = format(new Date(), 'yyyy-MM-dd')
 
   const [form, setForm] = useState<AuthorizationFormState>({
     clientId: '',
@@ -148,7 +228,7 @@ export function InsuranceCodesPage() {
 
 
   useEffect(() => {
-    fetchAnalytics()
+    fetchAnalytics(fixedClientId)
     fetchClients()
     fetchInsurances()
   }, [])
@@ -157,10 +237,24 @@ export function InsuranceCodesPage() {
     setSearch(value)
   }
 
+  const fixedClient = fixedClientId ? clients.find((item) => item.id === fixedClientId) : undefined
+
+  const formUnitMinutes = unitMinutesFor(
+    insurances.find((item) => item.id === form.insuranceId),
+    form.appliesTo
+  )
+
+  // Hours typed into the form, converted to the whole units the record stores.
+  const unitsFromHours = (hoursText: string, unitMinutes: number) => {
+    const hours = Number(hoursText)
+    if (!hoursText || !Number.isFinite(hours)) return NaN
+    return Math.round((hours * 60) / unitMinutes)
+  }
+
   const resetForm = () => {
     setForm({
-      clientId: '',
-      insuranceId: '',
+      clientId: fixedClientId || '',
+      insuranceId: fixedClient?.insuranceId || '',
       cptCode: '',
       codeName: '',
       serviceType: SERVICE_TYPE_OPTIONS[0].value,
@@ -172,6 +266,7 @@ export function InsuranceCodesPage() {
       isActive: true,
     })
     setShowFullCpt(false)
+    setAuthorizedHours('')
     setEditing(null)
   }
 
@@ -195,6 +290,9 @@ export function InsuranceCodesPage() {
       notes: auth.notes || '',
       isActive: auth.isActive,
     })
+    setAuthorizedHours(
+      String(Math.round(unitsToHours(auth.authorizedUnits, auth.unitMinutes || 15) * 100) / 100)
+    )
     const shouldShowFull = !(auth.cptCode.startsWith('971') && auth.cptCode.length === 5)
     if (shouldShowFull) {
       console.warn('[INSURANCE_CODES] Unexpected CPT code format:', auth.cptCode)
@@ -218,14 +316,27 @@ export function InsuranceCodesPage() {
       return
     }
 
+    const authorizedUnits =
+      amountMode === 'hours'
+        ? unitsFromHours(authorizedHours, formUnitMinutes)
+        : Number(form.authorizedUnits)
+
     const payload = {
       ...form,
       cptCode: showFullCpt && editing ? editing.cptCode : `971${form.cptCode}`,
-      authorizedUnits: Number(form.authorizedUnits),
+      authorizedUnits,
     }
 
     if (!Number.isFinite(payload.authorizedUnits) || payload.authorizedUnits <= 0) {
-      toast.error('Authorized units must be a positive number')
+      toast.error(
+        amountMode === 'hours'
+          ? 'Authorized hours must be a positive number'
+          : 'Authorized units must be a positive number'
+      )
+      return
+    }
+    if (amountMode === 'units' && !Number.isInteger(payload.authorizedUnits)) {
+      toast.error('Authorized units must be a whole number')
       return
     }
 
@@ -293,22 +404,66 @@ export function InsuranceCodesPage() {
     return () => clearTimeout(timer)
   }, [search])
 
+  const amountHint = (() => {
+    const perUnit = `1 unit = ${formUnitMinutes} minutes for this insurance`
+    if (amountMode === 'hours') {
+      const units = unitsFromHours(authorizedHours, formUnitMinutes)
+      if (!Number.isFinite(units) || units <= 0) return perUnit
+      const exact = (Number(authorizedHours) * 60) / formUnitMinutes
+      const rounded = Math.abs(exact - units) > 1e-9 ? ' (rounded to a whole unit)' : ''
+      return `= ${units} units at ${formUnitMinutes} min each${rounded}`
+    }
+    const units = Number(form.authorizedUnits)
+    if (!form.authorizedUnits || !Number.isFinite(units) || units <= 0) return perUnit
+    return `= ${formatHours(unitsToHours(units, formUnitMinutes))} at ${formUnitMinutes} min per unit`
+  })()
+
+  const hoursSummary = useMemo(() => {
+    const totals = { authorized: 0, usedUnits: 0, usedAuthRange: 0, remaining: 0, usedWeek: 0, usedMonth: 0 }
+    for (const auth of authorizations) {
+      if (!auth.isActive) continue
+      const unitMinutes = auth.unitMinutes || 15
+      const used = auth.usedUnitsAuthRange || 0
+      totals.usedUnits += used
+      totals.authorized += unitsToHours(auth.authorizedUnits, unitMinutes)
+      totals.usedAuthRange += unitsToHours(used, unitMinutes)
+      totals.remaining += unitsToHours(Math.max(0, auth.authorizedUnits - used), unitMinutes)
+      totals.usedWeek += unitsToHours(auth.usedUnitsWeek || 0, unitMinutes)
+      totals.usedMonth += unitsToHours(auth.usedUnitsMonth || 0, unitMinutes)
+    }
+    return totals
+  }, [authorizations])
+
+  const needsAttention = useMemo(
+    () =>
+      authorizations.filter((auth) => {
+        if (!auth.isActive || auth.endDate < today) return false
+        const remaining = auth.authorizedUnits - (auth.usedUnitsAuthRange || 0)
+        return remaining <= 0 || remaining / auth.authorizedUnits < LOW_BALANCE_FRACTION
+      }).length,
+    [authorizations, today]
+  )
+
   if (loading) {
-    return <div className="text-center py-12">Loading insurance codes...</div>
+    return <div className="text-center py-12">Loading authorizations...</div>
   }
 
   return (
-    <div className="px-4 py-6 sm:px-0">
+    <div className={fixedClientId ? '' : 'px-4 py-6 sm:px-0'}>
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Insurance Codes</h1>
+          {fixedClientId ? (
+            <h2 className="text-xl font-semibold text-gray-900">Authorization periods</h2>
+          ) : (
+            <h1 className="text-3xl font-bold text-gray-900">Insurance Codes</h1>
+          )}
         </div>
         <button
           onClick={openNewForm}
           className="px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 flex items-center space-x-2"
         >
           <Plus className="w-4 h-4" />
-          <span>Add New Code</span>
+          <span>{fixedClientId ? 'Add Authorization' : 'Add New Code'}</span>
         </button>
       </div>
 
@@ -326,7 +481,8 @@ export function InsuranceCodesPage() {
       </div>
 
       <div className="bg-white shadow rounded-lg p-4 mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+        <div className={`grid grid-cols-1 ${fixedClientId ? '' : 'md:grid-cols-2'} gap-4 mb-4`}>
+          {!fixedClientId && (
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Client</label>
             <select
@@ -342,6 +498,7 @@ export function InsuranceCodesPage() {
               ))}
             </select>
           </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Insurance</label>
             <select
@@ -360,25 +517,41 @@ export function InsuranceCodesPage() {
         </div>
 
         {summary ? (
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
             <div className="p-4 bg-gray-50 rounded-lg">
-              <div className="text-sm text-gray-500">Total Authorized Units</div>
-              <div className="text-2xl font-semibold">{summary.totalAuthorized.toFixed(2)}</div>
+              <div className="text-sm text-gray-500">Authorized</div>
+              <div className="text-2xl font-semibold">{formatHours(hoursSummary.authorized)}</div>
+              <div className="text-xs text-gray-500">{formatUnits(summary.totalAuthorized)}</div>
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
-              <div className="text-sm text-gray-500">Used Units (Week)</div>
-              <div className="text-2xl font-semibold">{summary.totalUsedWeek.toFixed(2)}</div>
+              <div className="text-sm text-gray-500">Used (auth period)</div>
+              <div className="text-2xl font-semibold">{formatHours(hoursSummary.usedAuthRange)}</div>
+              <div className="text-xs text-gray-500">{formatUnits(hoursSummary.usedUnits)}</div>
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
-              <div className="text-sm text-gray-500">Used Units (Month)</div>
-              <div className="text-2xl font-semibold">{summary.totalUsedMonth.toFixed(2)}</div>
+              <div className="text-sm text-gray-500">Remaining</div>
+              <div className="text-2xl font-semibold">{formatHours(hoursSummary.remaining)}</div>
+              <div className="text-xs text-gray-500">{formatUnits(summary.totalRemaining)}</div>
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
-              <div className="text-sm text-gray-500">Remaining Units</div>
-              <div className="text-2xl font-semibold">{summary.totalRemaining.toFixed(2)}</div>
-              <div className="text-xs text-gray-500">{summary.totalRemainingHours.toFixed(2)} hours</div>
+              <div className="text-sm text-gray-500">Used this week</div>
+              <div className="text-2xl font-semibold">{formatHours(hoursSummary.usedWeek)}</div>
+              <div className="text-xs text-gray-500">{formatUnits(summary.totalUsedWeek)}</div>
+            </div>
+            <div className="p-4 bg-gray-50 rounded-lg">
+              <div className="text-sm text-gray-500">Used this month</div>
+              <div className="text-2xl font-semibold">{formatHours(hoursSummary.usedMonth)}</div>
+              <div className="text-xs text-gray-500">{formatUnits(summary.totalUsedMonth)}</div>
             </div>
           </div>
+          {needsAttention > 0 && (
+            <div className="mb-4 px-4 py-3 rounded-md bg-amber-50 border border-amber-200 text-sm text-amber-900">
+              {needsAttention} active authorization{needsAttention === 1 ? ' is' : 's are'} used up or have less
+              than {Math.round(LOW_BALANCE_FRACTION * 100)}% of hours left.
+            </div>
+          )}
+          </>
         ) : (
           <div className="text-sm text-gray-500">Select a client to view usage analytics.</div>
         )}
@@ -425,8 +598,16 @@ export function InsuranceCodesPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Client</label>
               <select
                 value={form.clientId}
-                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
+                onChange={(e) => {
+                  const client = clients.find((item) => item.id === e.target.value)
+                  setForm({
+                    ...form,
+                    clientId: e.target.value,
+                    insuranceId: form.insuranceId || client?.insuranceId || '',
+                  })
+                }}
+                className="w-full border border-gray-300 rounded-md px-3 py-2 disabled:bg-gray-100"
+                disabled={!!fixedClientId}
               >
                 <option value="">Select client</option>
                 {clients.map((client) => (
@@ -522,14 +703,60 @@ export function InsuranceCodesPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Authorized Units</label>
-              <input
-                type="number"
-                min="1"
-                value={form.authorizedUnits}
-                onChange={(e) => setForm({ ...form, authorizedUnits: e.target.value })}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-medium text-gray-700">
+                  Authorized {amountMode === 'hours' ? 'Hours' : 'Units'}
+                </label>
+                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs">
+                  {(['hours', 'units'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        if (mode === amountMode) return
+                        // Carry the current amount across so switching never loses it.
+                        if (mode === 'units') {
+                          const units = unitsFromHours(authorizedHours, formUnitMinutes)
+                          setForm({ ...form, authorizedUnits: Number.isFinite(units) ? String(units) : '' })
+                        } else {
+                          const units = Number(form.authorizedUnits)
+                          setAuthorizedHours(
+                            form.authorizedUnits && Number.isFinite(units)
+                              ? String(Math.round(unitsToHours(units, formUnitMinutes) * 100) / 100)
+                              : ''
+                          )
+                        }
+                        setAmountMode(mode)
+                      }}
+                      className={`px-2 py-1 ${
+                        amountMode === mode ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      {mode === 'hours' ? 'Hours' : 'Units'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {amountMode === 'hours' ? (
+                <input
+                  type="number"
+                  min="0.25"
+                  step="0.25"
+                  value={authorizedHours}
+                  onChange={(e) => setAuthorizedHours(e.target.value)}
+                  className="w-full border border-gray-300 rounded-md px-3 py-2"
+                />
+              ) : (
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={form.authorizedUnits}
+                  onChange={(e) => setForm({ ...form, authorizedUnits: e.target.value })}
+                  className="w-full border border-gray-300 rounded-md px-3 py-2"
+                />
+              )}
+              <div className="text-xs text-gray-500 mt-1">{amountHint}</div>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
@@ -558,24 +785,38 @@ export function InsuranceCodesPage() {
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Client</th>
+                {!fixedClientId && (
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Client</th>
+                )}
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Insurance</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">CPT Code</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Code Name</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Service Type</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Applies To</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date Range</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Authorized Units</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Used Units</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Remaining Units</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Authorized</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Used</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Remaining</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {authorizations.map((auth) => (
+              {authorizations.map((auth) => {
+                const unitMinutes = auth.unitMinutes || 15
+                const used = auth.usedUnitsAuthRange || 0
+                const remaining = auth.authorizedUnits - used
+                const usedPct = auth.authorizedUnits > 0 ? Math.min(100, (used / auth.authorizedUnits) * 100) : 0
+                const status = getAuthStatus(auth, today)
+                const barColor =
+                  remaining <= 0
+                    ? 'bg-red-500'
+                    : remaining / auth.authorizedUnits < LOW_BALANCE_FRACTION
+                      ? 'bg-amber-500'
+                      : 'bg-green-500'
+                return (
                 <tr key={auth.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 text-sm text-gray-900">{auth.client.name}</td>
+                  {!fixedClientId && <td className="px-4 py-3 text-sm text-gray-900">{auth.client.name}</td>}
                   <td className="px-4 py-3 text-sm text-gray-900">{auth.insurance.name}</td>
                   <td className="px-4 py-3 text-sm text-gray-900">{auth.cptCode}</td>
                   <td className="px-4 py-3 text-sm text-gray-900">{auth.codeName}</td>
@@ -584,11 +825,34 @@ export function InsuranceCodesPage() {
                   <td className="px-4 py-3 text-sm text-gray-900">
                     {format(parseDateOnlyToLocal(auth.startDate), 'MM/dd/yyyy')} - {format(parseDateOnlyToLocal(auth.endDate), 'MM/dd/yyyy')}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-900">{auth.authorizedUnits}</td>
-                  <td className="px-4 py-3 text-sm text-gray-900">{(auth.usedUnitsAuthRange || 0).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-sm text-gray-900">{(auth.remainingUnitsAuthRange || 0).toFixed(2)}</td>
+                  <td className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">
+                    <div className="font-medium">{formatHours(unitsToHours(auth.authorizedUnits, unitMinutes))}</div>
+                    <div className="text-xs text-gray-500">{formatUnits(auth.authorizedUnits)}</div>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">
+                    <div className="font-medium">{formatHours(unitsToHours(used, unitMinutes))}</div>
+                    <div className="text-xs text-gray-500">{formatUnits(used)}</div>
+                    <div
+                      className="mt-1 h-1.5 w-24 bg-gray-200 rounded-full overflow-hidden"
+                      title={`${Math.round(usedPct)}% used`}
+                    >
+                      <div className={`h-full ${barColor}`} style={{ width: `${usedPct}%` }} />
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">
+                    <div className={`font-medium ${remaining < 0 ? 'text-red-700' : ''}`}>
+                      {remaining < 0 ? '-' : ''}
+                      {formatHours(unitsToHours(Math.abs(remaining), unitMinutes))}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {remaining < 0 ? '-' : ''}
+                      {formatUnits(Math.abs(remaining))}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-sm text-gray-900">
-                    {!auth.isActive ? 'Inactive' : auth.hasOverlap ? 'Overlap Warning' : 'Active'}
+                    <span className={`px-2 py-1 text-xs font-semibold rounded-full whitespace-nowrap ${status.className}`}>
+                      {status.label}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-900">
                     <div className="flex items-center space-x-2">
@@ -611,12 +875,15 @@ export function InsuranceCodesPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
         {authorizations.length === 0 && (
-          <div className="text-center py-12 text-gray-500">No insurance codes found</div>
+          <div className="text-center py-12 text-gray-500">
+            {fixedClientId ? 'No authorizations for this client yet' : 'No insurance codes found'}
+          </div>
         )}
       </div>
     </div>

@@ -10,6 +10,19 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
 - **Client Management**: Track clients and their insurance information
 - **BCBA Management**: Manage Board Certified Behavior Analysts
 - **Insurance Management**: Configure insurance rates (rate changes don't affect existing invoices)
+- **Authorizations (hours and units)**: Insurance → Insurance Codes lists every
+  authorization period (client, CPT code, service type, start/end date). Each one
+  shows authorized, used and remaining **hours and units**, a usage bar, and a
+  status: Running low (under 20% left), Used up, Over by N hrs, Ends in N days
+  (within 14 days), Not started, Expired. The amount can be entered in hours or
+  units; hours are converted to whole units using the insurance's unit length
+  (`regularUnitMinutes`, or `bcbaUnitMinutes` when it applies to BCBA only;
+  15 min fallback). Usage is counted from timesheet entries for that client,
+  insurance and service type inside the date range (only entries from 2026-01-19
+  onward — the backfill start in `lib/insuranceCodes/calcUsage.ts`). Each
+  client's page (`/clients/[id]/edit`) has an **Authorizations** tab with the
+  same view locked to that client, also reachable from the Clients list row
+  menu. Admin / Super Admin only, like the API under `/api/admin/insurance-codes`.
 - **Timesheet System**: Create, submit, approve, and lock timesheets with workflow
   - **Unapprove to correct mistakes**: an APPROVED or EMAILED timesheet (regular or
     BCBA) can be unapproved from its row menu by admins or users with the

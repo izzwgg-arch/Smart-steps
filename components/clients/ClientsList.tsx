@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
-import { Plus, Download, Search, Edit, Trash2, FileText, FileSpreadsheet, Upload, Send } from 'lucide-react'
+import { Plus, Download, Search, Edit, Trash2, FileText, FileSpreadsheet, Upload, Send, ClipboardList } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { exportToCSV, exportToExcel, formatClientsForExport } from '@/lib/exportUtils'
 import { ImportModal } from '@/components/shared/ImportModal'
@@ -20,7 +20,7 @@ interface Client {
   createdAt: string
 }
 
-export function ClientsList() {
+export function ClientsList({ canManageAuthorizations = false }: { canManageAuthorizations?: boolean } = {}) {
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -280,6 +280,15 @@ export function ClientsList() {
                       <Edit className="w-4 h-4 mr-2" />
                       Edit
                     </Link>
+                    {canManageAuthorizations && (
+                      <Link
+                        href={`/clients/${client.id}/edit?tab=authorizations`}
+                        className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 min-h-[44px]"
+                      >
+                        <ClipboardList className="w-4 h-4 mr-2" />
+                        Authorizations
+                      </Link>
+                    )}
                     <button
                       onClick={() => handleDelete(client.id)}
                       className="flex items-center w-full px-4 py-2 text-sm text-red-700 hover:bg-gray-100 min-h-[44px]"

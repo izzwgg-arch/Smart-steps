@@ -23,9 +23,11 @@ interface ClientFormProps {
     signature?: string | null
   }
   insurances: Insurance[]
+  /** The edit page renders its own header (with tabs) above the form. */
+  hideHeader?: boolean
 }
 
-export function ClientForm({ client, insurances }: ClientFormProps) {
+export function ClientForm({ client, insurances, hideHeader }: ClientFormProps) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState(client?.name || '')
@@ -154,7 +156,8 @@ export function ClientForm({ client, insurances }: ClientFormProps) {
   }
 
   return (
-    <div className="px-4 py-6 sm:px-0">
+    <div className={hideHeader ? '' : 'px-4 py-6 sm:px-0'}>
+      {!hideHeader && (
       <div className="mb-6">
         <Link
           href="/clients"
@@ -167,6 +170,7 @@ export function ClientForm({ client, insurances }: ClientFormProps) {
           {client ? 'Edit Client' : 'Create New Client'}
         </h1>
       </div>
+      )}
 
       <form onSubmit={handleSubmit} className="bg-white shadow rounded-lg p-6">
         <div className="space-y-6">
