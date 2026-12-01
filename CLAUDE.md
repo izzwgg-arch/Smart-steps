@@ -302,6 +302,9 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-01 (evening)**: per-employee payroll report now includes the end
+  date (`e3a122a`) — routine deploy. Backup:
+  `/root/deploy-backups/20261201_200604_payrollenddate/`.
 - **2026-12-01**: reconciliation (above). Rebuilt from `49de72b` and restarted.
   Earlier the same day, authorization hours + the client Authorizations tab
   (`35f100a`) went out by targeted merge. Backups:
