@@ -91,41 +91,59 @@ is fork mode, 1 instance, logging to `/root/.pm2`. Do not `pm2 start
 deploy/pm2.config.js` on a whim — it would change the process topology. To
 restart what is actually running, use `pm2 restart aplus-center`.
 
-## The production clone points at the WRONG repo (found 2026-09-23)
+## The production clone — reconciled 2026-12-01
 
-**Read this before any git-based deploy.** `/var/www/aplus-center` *is* a git
-clone, but:
+`/var/www/aplus-center` is a clone of **this repo** (`origin` =
+`git@github.com:izzwgg-arch/Smart-steps.git`), on branch **`main`** tracking
+`origin/main`, with an **empty `git status`**. GitHub `main` is exactly what
+production runs.
 
-- its `origin` is **`git@github.com:izzwgg-arch/aplus.git`** — the other repo;
-- it is on branch **`feature/ops-center-logging`** at `fcc9e90`, level with
-  `origin/feature/ops-center-logging`;
-- it has uncommitted changes — **17 on 2026-09-23, 45 by 2026-11-17, 49 by
-  2026-11-23, 55 after the 2026-12-01 deploy** as
-  targeted merge deploys add files (initially modified payroll routes, dashboard, PDF
-  helpers, `middleware.ts`, `next.config.js`, plus added
-  `lib/payroll/employeeMonthlyReportBuilder.ts` and an untracked
-  `app/api/payroll/reports/employee/[employeeId]/route.ts`);
-- there is **no `Smart-steps` remote configured** at all.
+How it got here (user-approved, 2026-12-01, commit `49de72b`):
 
-Consequences:
+- Until then the clone's `origin` was the **other** repo (`izzwgg-arch/aplus`),
+  on `feature/ops-center-logging` at `fcc9e90`, a 5-commit history started from a
+  2026-03-15 "production state" snapshot (`d745a2e`) that shares no history with
+  this repo. It carried 50 uncommitted live files that existed in no repo:
+  the whole **Ops Center** (`app/ops-center/*`, `app/api/ops/*`, `app/healthz`,
+  `lib/ops-logger.ts`), **audit logging** (`createAuditLog`) in the clients,
+  providers, invoices, payments, timesheets and audit-log routes, the
+  **`AppEventLog`** schema model, and server-side edits to payroll, dashboard,
+  roles and PDF code.
+- Every server file was compared with `main` (line endings ignored). The live
+  version won for all runtime code. `main` kept its own versions only for
+  files with no runtime effect (README, docs, `package.json` test script,
+  `tsconfig.json` excludes, `scripts/seed-permissions.ts`, `.gitignore`).
+- The old remote is still there as **`aplus-old`**, and the old branches
+  `feature/ops-center-logging` / `feature/system-ops-center` are still local on
+  the server. Don't push to `aplus-old`.
+- Junk files removed from the server tree (`middleware.ts.bak`,
+  `verify_brach_may.js`) and a full source tarball are in
+  `/root/deploy-backups/20261201_181200_reconcile/`. `/uploads/` (user email
+  attachments) is now gitignored. It is user data and must never be committed,
+  because **this repo is public** (GitHub serves it over HTTPS with no login).
 
-- **Never run `git pull origin main` in `/var/www/aplus-center`.** That would
-  pull the post-split `aplus` main, which does not contain this app at its root
-  — it would overwrite production with a different product's tree.
-- The live `.next` build is from **2026-06-01 23:37**, just after the newest
-  source file (2026-06-01 23:34), so the running app matches that working tree —
-  including the uncommitted changes. Those 17 files are **live code that exists
-  in no repo**.
-- Production and `Smart-steps` `main` have **diverged**. Comparing 6 files with
-  line endings normalized: `middleware.ts`, `next.config.js` and
-  `lib/payroll/employeeMonthlyReportBuilder.ts` match, while
-  `lib/pdf/playwrightPDF.ts`, `app/dashboard/page.tsx` and
-  `app/api/payroll/import/save/route.ts` differ. Which side is newer has not
-  been established per file.
+### Parked: code that was in `main` but never deployed
 
-Reconciling this (committing the server's work somewhere, then re-pointing the
-clone at `izzwgg-arch/Smart-steps`) is a **user decision, not a routine task**.
-Back up `/var/www/aplus-center` before attempting it.
+`main` as of `6f61966` is preserved on branch
+**`parked/undeployed-main-2026-12-01`**. These changes from it are **not** in
+`main` and are **not** live. Each one needs its own reviewed deploy; check with
+the user before reviving any of them:
+
+- **Invoice numbering:** `lib/invoiceNumber.ts` (`nextInvoiceNumber`), its use
+  in the invoice / generate-invoice routes and `lib/jobs/invoiceGeneration.ts`,
+  plus `app/api/invoices/renumber/route.ts` and
+  `scripts/renumber-invoices.ts`. Production still numbers invoices
+  `INV-<year>-<count>`.
+- **"A+ Center" link** in `components/DashboardNav.tsx`.
+- **Payroll-run delete fix** `f39f5b4` (delete report artifacts first), in
+  `app/api/payroll/runs/[id]/route.ts`.
+- **Payroll run summary PDF without "Detailed Time Entries"** (`01f8b5e`,
+  `lib/pdf/payrollRunSummaryReportHtml.ts` and its route). Production keeps the
+  detailed section.
+- Dev-machine variants of `app/api/payroll/import/save/route.ts` (date
+  parsing), `lib/pdf/playwrightPDF.ts` (browser crash handling) and
+  `components/timesheets/TimesheetForm.tsx` (`formatDateOnly` dates, more error
+  logging). The server had its own fixes for the same problems; those are live.
 
 ## Rule 3: Git — commit and push after EVERY task
 
@@ -239,30 +257,60 @@ Production runs from `/var/www/aplus-center` under PM2 process `aplus-center`.
 **Always confirm with the user before deploying**, and never deploy a change
 that has not been built locally first (`npm run build`).
 
-### Targeted merge deploy — the procedure that works today (used 2026-09-23, 2026-11-17, 2026-11-23, 2026-12-01)
+### Routine deploy (works since 2026-12-01)
 
-Last used 2026-12-01 for authorization hours + the client Authorizations tab
-(`35f100a`; 5 files: `components/insurance-codes/InsuranceCodesPage.tsx`,
-`components/clients/ClientForm.tsx`, `components/clients/ClientsList.tsx`,
-`app/clients/page.tsx`, `app/clients/[id]/edit/page.tsx`; all identical to base,
-no schema change). Server `git status --porcelain` was **50** before (not the 49
-recorded on 2026-11-23 — one file changed on the server in between, unknown
-which) and 55 after. Backup at `/root/deploy-backups/20261201_161509_authhours/`.
-**Line-ending check:** use `file <path>` on the fetched copy, not
-`grep -c $'$'` — in Git Bash that grep reported CRLF for `ClientsList.tsx`,
-which is actually LF on the server, and the CRLF upload showed as a 631-line
-diff until it was re-sent as LF. Confirm with `git diff --stat` on the server
-that each file's diff matches the local commit.
+Build locally first, commit and push to `main`, then:
 
-Before that, 2026-11-23 for the admin-set-password fix (`dee786d`; 2 files,
-`app/api/users/[id]/route.ts` and `components/users/UserFormEnhanced.tsx`, both
-identical to base on the server and CRLF, so a clean fast-forward). Server
-`git status --porcelain` went 45 → 47. Backup at
-`/root/deploy-backups/20261123_184223_setpassword/`. A second deploy the same
-day shipped the optional password on Create New User (`00803a1`; 3 files,
-`app/api/users/route.ts`, `components/users/UserFormEnhanced.tsx`,
-`lib/email.ts`, again all identical to base and CRLF). Server count went
-47 → 49; backup at `/root/deploy-backups/20261123_194029_createpassword/`.
+```
+ssh -i "C:\Users\A Plus Server\.ssh\id_ed25519_smartsteps" -o IdentitiesOnly=yes root@66.94.105.43 "cd /var/www/aplus-center && git status --porcelain | grep -q . && echo 'STOP: uncommitted changes on the server' || (git pull --ff-only origin main && npx prisma generate && npm run build && pm2 restart aplus-center && sleep 5 && curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)"
+```
+
+- **Stop if `git status` is not empty.** That means someone edited files on the
+  server again. Find out what changed and get it into the repo first; never
+  discard it.
+- Expect **307** at the end (the NextAuth redirect to `/login`). Then follow it:
+  `curl -sL` must end at `/login` with **200** and the title
+  `Smart Steps - ABA Management Platform`.
+- Add `npm install --legacy-peer-deps` before the build **only** when
+  `package.json` / `package-lock.json` changed in the pull. `--production` is
+  wrong for this app: `npm run build` needs devDependencies (`typescript`,
+  `tailwindcss`, `autoprefixer`, `postcss`, `prisma`). Several older docs get
+  this wrong.
+- Before a risky deploy, back up: `cp -a .next /root/deploy-backups/<ts>/next-backup`,
+  and `sudo -u postgres pg_dump -Fc apluscenter` if the data could be affected.
+- Confirm the new code is in the running build (`grep -rl '<new symbol>'
+  .next/server`) and that `/root/.pm2/logs/aplus-center-error.log` stops growing
+  while idle.
+- The server's files are LF now (git checks them out without `autocrlf`). Do not
+  copy files in by hand any more; that is what created the drift.
+
+`npm run postbuild` runs automatically after `build` (it runs
+`create-prerender.js` and `copy-pdfkit-fonts.js`). A build that skips it
+leaves PDF generation without fonts.
+
+`Failed to find Server Action "x"` errors right after a restart are **expected**.
+They come from browser tabs still holding the previous build's action IDs and
+clear on refresh. Judge them by whether the log keeps growing, not by presence.
+
+### Deploy history
+
+- **2026-12-01**: reconciliation (above). Rebuilt from `49de72b` and restarted.
+  Earlier the same day, authorization hours + the client Authorizations tab
+  (`35f100a`) went out by targeted merge. Backups:
+  `/root/deploy-backups/20261201_161509_authhours/`,
+  `/root/deploy-backups/20261201_181200_reconcile/`.
+- **2026-11-23**: admin-set-password fix (`dee786d`) and optional password on
+  Create New User (`00803a1`), by targeted merge. Backups `..._setpassword/`,
+  `..._createpassword/`.
+- **2026-11-17**: timesheet unapprove (targeted merge). Backup `..._unapprove/`.
+- **2026-09-23**: supervising BCBA (targeted merge).
+
+The **targeted merge deploy** (fetch each server file, 3-way merge with
+`git merge-file`, upload, check that `git status --porcelain | wc -l` grew by
+exactly the files sent) was the only safe method while the clone tracked the
+wrong repo. It is not needed any more. If the server ever drifts again, that is
+the procedure to fall back on. **Line-ending check:** use `file <path>`, not a
+`grep` for CR in Git Bash, which misreported LF files as CRLF on 2026-12-01.
 
 **`Failed to update scheduled job record for INVOICE_GENERATION` — fixed
 2026-11-23.** It was Prisma P2022: the schema had `ScheduledJob.metadata` but
@@ -272,77 +320,10 @@ the live table did not. The column was added via psql
 shows up again it is a new problem, not the old noise. It never blocked the
 Tuesday invoice job, which runs before that record is written. Two things left
 as they are: the row's `schedule` text still reads `0 16 * * 5` because
-`updateScheduledJobRecord` never rewrites it (cosmetic — the real schedule is
+`updateScheduledJobRecord` never rewrites it (cosmetic; the real schedule is
 the constant in `lib/cron.ts`), and the Tuesday runs from 2026-10-13 to
-2026-11-17 all logged `0 invoice(s) created for 0 client(s)` — invoices are
+2026-11-17 all logged `0 invoice(s) created for 0 client(s)`. Invoices are
 being created manually on other days; whether that is intended is unconfirmed.
-
-Before that, used 2026-11-17 for the timesheet-unapprove change (3 files, all identical to
-base on the server so a clean fast-forward; server files are CRLF, uploads were
-converted to CRLF). Backup at `/root/deploy-backups/20261117_160929_unapprove/`.
-
-Until the clone is re-pointed, this is how a change actually reaches production.
-It never runs `git pull` and never overwrites the server's unsaved work.
-
-1. **Diff before you copy.** For every file the change touches, fetch the
-   server's copy and diff it against the commit your work branched from. Do not
-   skip this: on 2026-09-23 the server's `app/api/timesheets/route.ts` and
-   `app/api/timesheets/[id]/route.ts` turned out to carry **Ops Center audit
-   logging (`createAuditLog` from `@/lib/audit`) that exists in no repo**. A
-   straight copy would have silently deleted it.
-2. **3-way merge, don't overwrite.** For any file that differs, merge with
-   `git merge-file -p --diff3 <mine> <base> <server>` where `<base>` is the
-   commit you branched from. Files identical to base are a clean fast-forward.
-   Preserve each server file's existing line endings (they are mixed: some CRLF,
-   some LF) so you don't add whole-file noise to `git status`.
-3. **Merge `prisma/schema.prisma` the same way** so `AppEventLog` survives
-   (see "Schema drift" below), and confirm it afterwards.
-4. **Back up first** to `/root/deploy-backups/$(date +%Y%m%d_%H%M%S)/`: a tar of
-   the files being replaced, `cp -a .next next-backup`, and
-   `sudo -u postgres pg_dump -Fc apluscenter > apluscenter.dump`.
-5. **Apply the schema change** as guarded SQL via `psql` (see the migration
-   section), and verify the column, index and FK exist.
-6. **Upload, then sanity-check before building.** Confirm the server-only code
-   survived (`grep -c createAuditLog`, `grep -c 'model AppEventLog'`), that your
-   feature is present, and that `git status --porcelain | wc -l` grew by exactly
-   the number of files you sent — nothing else.
-7. `npx prisma generate && npm run build && pm2 restart aplus-center`.
-   No `npm install` unless dependencies actually changed.
-8. **Verify properly.** `/` returns **307** — that is the NextAuth redirect and
-   is correct. Follow it: `curl -sL` must end at `/login` with **200** and the
-   title `Smart Steps - ABA Management Platform`. Then confirm the new code is in
-   the running build (`grep -rl '<new symbol>' .next/server`) and that
-   `/root/.pm2/logs/aplus-center-error.log` stops growing while idle.
-
-`Failed to find Server Action "x"` errors right after a restart are **expected** —
-they come from browser tabs still holding the previous build's action IDs and
-clear on refresh. Judge them by whether the log keeps growing, not by presence.
-
-### Routine deploy — BLOCKED until the clone is re-pointed
-
-There is **no working git-based deploy** for this app right now. The production
-clone tracks the wrong repo and carries 17 uncommitted live changes (see "The
-production clone points at the WRONG repo" above), so `git pull` is not a safe
-step. Do not invent one; raise it with the user.
-
-Once the clone has been reconciled and actually tracks
-`izzwgg-arch/Smart-steps` on `main`, the deploy is:
-
-```
-ssh -i "C:\Users\A Plus Server\.ssh\id_ed25519_smartsteps" -o IdentitiesOnly=yes root@66.94.105.43 "cd /var/www/aplus-center && git status --porcelain && git pull origin main && npm install --legacy-peer-deps && npx prisma generate && npm run build && pm2 restart aplus-center && sleep 5 && curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/"
-```
-
-Expect an empty `git status` first (stop if it is not empty — that is live work
-nobody has saved) and `200` at the end. If it is not 200, check
-`pm2 logs aplus-center --lines 50` before touching anything else.
-
-Note `--production` is wrong for this app: `npm run build` needs devDependencies
-(`typescript`, `tailwindcss`, `autoprefixer`, `postcss`, `prisma`), so use
-`npm install --legacy-peer-deps`. Several older docs get this wrong.
-
-`npm run postbuild` runs automatically after `build` (it runs
-`create-prerender.js` and `copy-pdfkit-fonts.js`) — a build that skips it
-leaves PDF generation without fonts.
 
 ### If the change includes a Prisma migration
 
@@ -368,18 +349,12 @@ the schema. Confirm any schema change with the user first
 (`docs/ai-context/RULES.md` lists migrations as high-risk/no-go without explicit
 approval).
 
-### Schema drift: the server has a model this repo does not (verified 2026-09-23)
+### `AppEventLog` is in this repo now (since 2026-12-01)
 
-The server's `prisma/schema.prisma` is byte-identical to this repo's **plus** an
-appended `AppEventLog` model — Ops Center event logging, `@@map("appeventlog")`.
-The `appeventlog` table **exists in the live database**; the model exists in **no
-repo**. It came in with the `feature/ops-center-logging` commits.
-
-**Copying this repo's `schema.prisma` over the server's would delete that model**,
-so the next `prisma generate` would drop `prisma.appEventLog` from the client and
-break the live Ops Center logging code. When a schema change has to reach
-production, either edit the server's schema in place or re-append the
-`AppEventLog` block, then diff to confirm it survived.
+The server used to have an `AppEventLog` model (Ops Center event logging,
+`@@map("appeventlog")`) that no repo had. It is now in `prisma/schema.prisma`
+here, and the `appeventlog` table exists in the live database. Keep it: the
+Ops Center logging code (`lib/ops-logger.ts`) depends on `prisma.appEventLog`.
 
 ### First-time setup on the server
 
@@ -405,7 +380,7 @@ returns 200 with real content. A stale asset can still answer 200 off the SPA
 fallback — check the BODY, not just the status code.
 
 Rollback: the Next.js build output is `.next/`. Back it up before deploying
-(`mv .next .next.backup.$(date +%Y%m%d_%H%M%S)`), and restore that directory
-plus `pm2 restart aplus-center` to revert. A code rollback is
-`git -C /var/www/aplus-center checkout <previous sha>` followed by the routine
-deploy steps.
+(`cp -a .next /root/deploy-backups/<ts>/next-backup`), and restore that
+directory plus `pm2 restart aplus-center` to revert. A code rollback is a
+`git revert` pushed to `main` followed by the routine deploy. Don't
+`git checkout <sha>` on the server: that leaves it off `main`.

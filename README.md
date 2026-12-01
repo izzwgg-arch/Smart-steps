@@ -46,6 +46,10 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
 - **Advanced Analytics**: Visual charts (line, bar, pie, waterfall) with detailed filtering
 - **Reports**: Generate PDF, CSV, and Excel reports
 - **Audit Logs**: Complete audit trail for all critical actions
+- **Ops Center** (`/ops-center`): server health, metrics, services, backups,
+  security / intrusion timeline, IP control, app event logs (`AppEventLog`,
+  written by `lib/ops-logger.ts`) and audit history. Built directly on the
+  production server in March 2026 and brought into this repo on 2026-12-01.
 - **Notifications**: In-app notifications for important events
 
 ## Tech Stack
