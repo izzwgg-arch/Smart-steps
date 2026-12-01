@@ -100,7 +100,7 @@ clone, but:
 - it is on branch **`feature/ops-center-logging`** at `fcc9e90`, level with
   `origin/feature/ops-center-logging`;
 - it has uncommitted changes — **17 on 2026-09-23, 45 by 2026-11-17, 49 by
-  2026-11-23** as
+  2026-11-23, 55 after the 2026-12-01 deploy** as
   targeted merge deploys add files (initially modified payroll routes, dashboard, PDF
   helpers, `middleware.ts`, `next.config.js`, plus added
   `lib/payroll/employeeMonthlyReportBuilder.ts` and an untracked
@@ -239,9 +239,22 @@ Production runs from `/var/www/aplus-center` under PM2 process `aplus-center`.
 **Always confirm with the user before deploying**, and never deploy a change
 that has not been built locally first (`npm run build`).
 
-### Targeted merge deploy — the procedure that works today (used 2026-09-23, 2026-11-17, 2026-11-23)
+### Targeted merge deploy — the procedure that works today (used 2026-09-23, 2026-11-17, 2026-11-23, 2026-12-01)
 
-Last used 2026-11-23 for the admin-set-password fix (`dee786d`; 2 files,
+Last used 2026-12-01 for authorization hours + the client Authorizations tab
+(`35f100a`; 5 files: `components/insurance-codes/InsuranceCodesPage.tsx`,
+`components/clients/ClientForm.tsx`, `components/clients/ClientsList.tsx`,
+`app/clients/page.tsx`, `app/clients/[id]/edit/page.tsx`; all identical to base,
+no schema change). Server `git status --porcelain` was **50** before (not the 49
+recorded on 2026-11-23 — one file changed on the server in between, unknown
+which) and 55 after. Backup at `/root/deploy-backups/20261201_161509_authhours/`.
+**Line-ending check:** use `file <path>` on the fetched copy, not
+`grep -c $'$'` — in Git Bash that grep reported CRLF for `ClientsList.tsx`,
+which is actually LF on the server, and the CRLF upload showed as a 631-line
+diff until it was re-sent as LF. Confirm with `git diff --stat` on the server
+that each file's diff matches the local commit.
+
+Before that, 2026-11-23 for the admin-set-password fix (`dee786d`; 2 files,
 `app/api/users/[id]/route.ts` and `components/users/UserFormEnhanced.tsx`, both
 identical to base on the server and CRLF, so a clean fast-forward). Server
 `git status --porcelain` went 45 → 47. Backup at
