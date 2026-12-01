@@ -5,7 +5,6 @@ import { prisma } from '@/lib/prisma'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logCreate } from '@/lib/audit'
 import { calculateEntryTotals } from '@/lib/billing'
-import { nextInvoiceNumber } from '@/lib/invoiceNumber'
 
 export async function GET(request: NextRequest) {
   try {
@@ -203,7 +202,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate invoice number
-    const invoiceNumber = await nextInvoiceNumber(prisma)
+    const invoiceCount = await prisma.invoice.count()
+    const invoiceNumber = `INV-${new Date().getFullYear()}-${String(
+      invoiceCount + 1
+    ).padStart(5, '0')}`
 
     // Calculate totals using billing utility (ceil rounding per entry)
     let totalAmount = new Decimal(0)

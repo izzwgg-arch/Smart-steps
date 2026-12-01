@@ -7,7 +7,6 @@ import { logCreate } from '@/lib/audit'
 import { getWeekStart, getWeekEnd, getWeekKey } from '@/lib/weekUtils'
 import { utcToZonedTime, format } from 'date-fns-tz'
 import { minutesToUnits, calculateEntryTotals, calculateInvoiceTotals } from '@/lib/billing'
-import { nextInvoiceNumber } from '@/lib/invoiceNumber'
 
 /**
  * POST /api/timesheets/batch/generate-invoice
@@ -126,7 +125,7 @@ export async function POST(request: NextRequest) {
     const errors: string[] = []
     const skipped: string[] = []
 
-    let invoiceOffset = 0
+    let invoiceCounter = await (prisma as any).invoice.count()
 
     // Process each client + week group
     for (const [weekKey, weekTimesheets] of grouped.entries()) {
@@ -212,8 +211,8 @@ export async function POST(request: NextRequest) {
         ? ((insurance as any).bcbaUnitMinutes || unitMinutes)
         : unitMinutes
 
-      const invoiceNumber = await nextInvoiceNumber(prisma, invoiceOffset)
-      invoiceOffset++
+      invoiceCounter++
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(invoiceCounter).padStart(4, '0')}`
 
       // Create invoice entries (calculate per entry, then sum)
       // CRITICAL: For regular timesheets, SV entries = $0 (displayed but not charged)

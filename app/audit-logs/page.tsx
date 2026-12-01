@@ -11,7 +11,8 @@ export default async function AuditLogsPage() {
     redirect('/login')
   }
 
-  if (session.user.role !== 'ADMIN') {
+  // ADMIN and SUPER_ADMIN only
+  if (session.user.role !== 'ADMIN' && session.user.role !== 'SUPER_ADMIN') {
     redirect('/dashboard')
   }
 
@@ -24,4 +25,3 @@ export default async function AuditLogsPage() {
     </div>
   )
 }
-

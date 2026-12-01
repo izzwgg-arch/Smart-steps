@@ -19,6 +19,7 @@ import {
   Mail,
   GraduationCap,
   DollarSign,
+  Building2,
 } from 'lucide-react'
 
 export default async function DashboardPage() {
@@ -172,6 +173,15 @@ export default async function DashboardPage() {
       color: 'bg-amber-500',
       permissionKey: 'dashboard.community',
     },
+    {
+      title: 'A Plus Center',
+      description: 'Open A+ Center scheduling and appointments',
+      href: 'https://app.apluscenterinc.org/aplus',
+      icon: Building2,
+      color: 'bg-violet-500',
+      permissionKey: 'dashboard.aplusCenter',
+      external: true,
+    },
   ]
 
   // Helper function to check if user can see a dashboard section
@@ -225,8 +235,8 @@ export default async function DashboardPage() {
 
   // Filter admin cards based on permissions and role
   const visibleAdminCards = adminCards.filter(card => {
-    // Community Classes can be shown based on dashboard visibility permission
-    if (card.permissionKey === 'dashboard.community') {
+    // Community Classes and A Plus Center can be shown based on dashboard visibility permission
+    if (card.permissionKey === 'dashboard.community' || card.permissionKey === 'dashboard.aplusCenter') {
       // Use canSeeSection which handles all role types (SUPER_ADMIN, ADMIN, CUSTOM, USER)
       return canSeeSection(card.permissionKey)
     }
@@ -285,6 +295,31 @@ export default async function DashboardPage() {
 
                 {visibleAdminCards.map((card) => {
                   const Icon = card.icon
+                  if ((card as any).external) {
+                    return (
+                      <a
+                        key={card.href}
+                        href={card.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow cursor-pointer block"
+                      >
+                        <div className="flex items-center space-x-4">
+                          <div className={`${card.color} p-3 rounded-lg`}>
+                            <Icon className="w-6 h-6 text-white" />
+                          </div>
+                          <div className="flex-1">
+                            <h3 className="text-lg font-semibold text-gray-900">
+                              {card.title}
+                            </h3>
+                            <p className="text-sm text-gray-600 mt-1">
+                              {card.description}
+                            </p>
+                          </div>
+                        </div>
+                      </a>
+                    )
+                  }
                   return (
                     <Link
                       key={card.href}

@@ -35,3 +35,6 @@ next-env.d.ts
 
 # local one-off script containing a hardcoded admin password
 aplus-center-scheduling/set_admin_password.mjs
+
+# user-uploaded files (email attachments etc.) live on the server only — never commit
+/uploads/

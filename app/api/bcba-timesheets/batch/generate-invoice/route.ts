@@ -6,7 +6,6 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { logCreate } from '@/lib/audit'
 import { getWeekStart, getWeekEnd, getWeekKey } from '@/lib/weekUtils'
 import { utcToZonedTime, format } from 'date-fns-tz'
-import { nextInvoiceNumber } from '@/lib/invoiceNumber'
 
 /**
  * POST /api/bcba-timesheets/batch/generate-invoice
@@ -119,7 +118,7 @@ export async function POST(request: NextRequest) {
     const errors: string[] = []
     const skipped: string[] = []
 
-    let invoiceOffset = 0
+    let invoiceCounter = await prisma.invoice.count()
 
     // Process each client + week group
     for (const [weekKey, weekTimesheets] of grouped.entries()) {
@@ -210,8 +209,8 @@ export async function POST(request: NextRequest) {
       }, 0)
       const totalAmount = new Decimal(totalUnits).times(ratePerUnit)
 
-      const invoiceNumber = await nextInvoiceNumber(prisma, invoiceOffset)
-      invoiceOffset++
+      invoiceCounter++
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(invoiceCounter).padStart(4, '0')}`
 
       // Create invoice entries
       // For BCBA invoices, we need to use a regular Insurance ID for InvoiceEntry

@@ -3,48 +3,55 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 
+export const dynamic = 'force-dynamic'
+
+const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
+
 export async function GET(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session || session.user.role !== 'ADMIN') {
+    if (!session || !ADMIN_ROLES.includes(session.user.role)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const searchParams = request.nextUrl.searchParams
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '50')
-    const action = searchParams.get('action') || ''
-    const entity = searchParams.get('entity') || ''
-    const entityId = searchParams.get('entityId') || ''
-    const userId = searchParams.get('userId') || ''
-    const startDate = searchParams.get('startDate')
-    const endDate = searchParams.get('endDate')
+    const q = request.nextUrl.searchParams
+
+    const page       = Math.max(1, parseInt(q.get('page')  || '1'))
+    const limit      = Math.min(100, Math.max(10, parseInt(q.get('limit') || '100')))
+    const action     = q.get('action')    || ''
+    const entity     = q.get('entity')    || ''
+    const entityId   = q.get('entityId')  || ''
+    const userEmail  = q.get('userEmail') || ''
+    const userId     = q.get('userId')    || ''
+    const startDate  = q.get('startDate') || ''
+    const endDate    = q.get('endDate')   || ''
 
     const where: any = {}
 
-    if (action) {
-      where.action = action
-    }
+    if (action)   where.action     = action
+    if (entity)   where.entityType = { contains: entity, mode: 'insensitive' }
+    if (entityId) where.entityId   = entityId
 
-    if (entity) {
-      where.entity = entity
-    }
-
-    if (entityId) {
-      where.entityId = entityId
-    }
-
-    if (userId) {
-      where.userId = userId
-    }
-
+    // Date range — parse as local midnight to avoid timezone shift dropping records
     if (startDate || endDate) {
       where.createdAt = {}
       if (startDate) {
-        where.createdAt.gte = new Date(startDate)
+        // e.g. "2026-02-13" → start of that day UTC
+        where.createdAt.gte = new Date(`${startDate}T00:00:00.000Z`)
       }
       if (endDate) {
-        where.createdAt.lte = new Date(endDate)
+        // e.g. "2026-03-15" → end of that day UTC
+        where.createdAt.lte = new Date(`${endDate}T23:59:59.999Z`)
+      }
+    }
+
+    // User filter
+    if (userId) {
+      where.userId = userId
+    } else if (userEmail) {
+      // Search by partial email match through the User relation
+      where.user = {
+        email: { contains: userEmail.trim(), mode: 'insensitive' },
       }
     }
 
@@ -53,10 +60,7 @@ export async function GET(request: NextRequest) {
         where,
         include: {
           user: {
-            select: {
-              id: true,
-              email: true,
-            },
+            select: { id: true, email: true, username: true, role: true },
           },
         },
         orderBy: { createdAt: 'desc' },
@@ -66,13 +70,28 @@ export async function GET(request: NextRequest) {
       prisma.auditLog.count({ where }),
     ])
 
-    // Parse JSON values and serialize dates
-    const parsedLogs = auditLogs.map((log) => ({
-      ...log,
-      createdAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : log.createdAt,
-      oldValues: log.oldValues ? JSON.parse(log.oldValues) : null,
-      newValues: log.newValues ? JSON.parse(log.newValues) : null,
-    }))
+    const parsedLogs = auditLogs.map((log) => {
+      let oldValues: any = null
+      let newValues: any = null
+      let metadata:  any = null
+      try { if (log.oldValues) oldValues = JSON.parse(log.oldValues) } catch {}
+      try { if (log.newValues) newValues = JSON.parse(log.newValues) } catch {}
+      try { if (log.metadata)  metadata  = JSON.parse(log.metadata)  } catch {}
+
+      return {
+        id: log.id,
+        action: log.action,
+        entityType: log.entityType,
+        entityId: log.entityId,
+        userId: log.userId,
+        createdAt: log.createdAt.toISOString(),
+        oldValues,
+        newValues,
+        metadata,
+        summary: '', // computed client-side for richer display
+        user: log.user,
+      }
+    })
 
     return NextResponse.json({
       auditLogs: parsedLogs,
@@ -81,11 +100,8 @@ export async function GET(request: NextRequest) {
       limit,
       totalPages: Math.ceil(total / limit),
     })
-  } catch (error) {
-    console.error('Error fetching audit logs:', error)
-    return NextResponse.json(
-      { error: 'Failed to fetch audit logs' },
-      { status: 500 }
-    )
+  } catch (error: any) {
+    console.error('[audit-logs] error:', error)
+    return NextResponse.json({ error: 'Failed to fetch audit logs' }, { status: 500 })
   }
 }

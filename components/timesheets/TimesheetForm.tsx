@@ -1244,7 +1244,7 @@ export function TimesheetForm({
         timezone,
         defaultTimes,
         dayEntries: dayEntries.map(entry => ({
-          date: formatDateOnly(entry.date, timezone),
+          date: entry.date.toISOString(),
           drFrom: entry.drFrom,
           drTo: entry.drTo,
           drUse: entry.drUse,
@@ -1386,7 +1386,7 @@ export function TimesheetForm({
           const units = duration / 15
 
           result.push({
-            date: formatDateOnly(entry.date, timezone),
+            date: entry.date.toISOString(),
             startTime: timeAMPMTo24Hour(entry.drFrom),
             endTime: timeAMPMTo24Hour(entry.drTo),
             minutes: duration,
@@ -1417,7 +1417,7 @@ export function TimesheetForm({
           const units = duration / 15
 
           result.push({
-            date: formatDateOnly(entry.date, timezone),
+            date: entry.date.toISOString(),
             startTime: timeAMPMTo24Hour(entry.svFrom),
             endTime: timeAMPMTo24Hour(entry.svTo),
             minutes: duration,
@@ -1463,7 +1463,6 @@ export function TimesheetForm({
         router.refresh()
       } else {
         const data = await res.json()
-        console.error('[TIMESHEET] API error response:', data)
         if (data?.code === 'OVERLAP_CONFLICT' && Array.isArray(data?.conflicts)) {
           const next = (data.conflicts as Array<any>)
             .map((c) => {
@@ -1496,15 +1495,11 @@ export function TimesheetForm({
           }
           toast.error('Overlap conflicts detected. Please fix highlighted rows.')
         } else {
-          const errorMsg = data?.error || data?.message || `Failed to ${timesheet ? 'update' : 'create'} timesheet`
-          const details = data?.details ? ` (${data.details})` : ''
-          console.error('[TIMESHEET] Error:', errorMsg, details, data)
-          toast.error(`${errorMsg}${details}`)
+          toast.error(data.error || `Failed to ${timesheet ? 'update' : 'create'} timesheet`)
         }
       }
-    } catch (error: any) {
-      console.error('[TIMESHEET] Exception during submit:', error)
-      toast.error(error?.message || 'An error occurred. Please try again.')
+    } catch (error) {
+      toast.error('An error occurred. Please try again.')
     } finally {
       setLoading(false)
     }

@@ -146,74 +146,19 @@ export async function POST(request: NextRequest) {
       )
     }
     
-    // Use import's period dates if available, otherwise use provided dates
-    // Normalize dates to local dates to avoid timezone issues
+    // FIX: Do NOT filter import rows by date range when creating from a specific import.
+    // The old approach used the import's periodEnd (e.g. 03/30) which caused midnight-EDT
+    // rows (stored as 04:00 UTC) to fall 1 second outside the 23:59:59 filter cutoff.
+    // Instead, include ALL rows from the import and derive the period from actual data.
     let periodStartDate: Date | null = null
     let periodEndDate: Date | null = null
-    
-    if (payrollImport.periodStart) {
-      const start = new Date(payrollImport.periodStart)
-      periodStartDate = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
-    } else if (periodStart) {
-      const start = new Date(periodStart)
-      periodStartDate = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
-    }
-    
-    if (payrollImport.periodEnd) {
-      const end = new Date(payrollImport.periodEnd)
-      periodEndDate = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
-    } else if (periodEnd) {
-      const end = new Date(periodEnd)
-      periodEndDate = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
-    }
-    
-    // If period dates are still null, calculate from the actual row dates
-    if (!periodStartDate || !periodEndDate) {
-      const rowDates = await (prisma as any).payrollImportRow?.findMany({
-        where: {
-          importId: sourceImportId,
-          linkedEmployeeId: { in: selectedEmployeeIds },
-        },
-        select: { workDate: true },
-        orderBy: { workDate: 'asc' },
-      })
-      
-      if (rowDates && rowDates.length > 0) {
-        const dates = rowDates.map((r: any) => new Date(r.workDate)).filter((d: Date) => !isNaN(d.getTime()))
-        if (dates.length > 0) {
-          const minDate = new Date(Math.min(...dates.map((d: Date) => d.getTime())))
-          const maxDate = new Date(Math.max(...dates.map((d: Date) => d.getTime())))
-          periodStartDate = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate(), 0, 0, 0, 0)
-          periodEndDate = new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate(), 23, 59, 59, 999)
-          console.log(`[PAYROLL RUN] Calculated period dates from row dates: ${periodStartDate.toISOString()} to ${periodEndDate.toISOString()}`)
-        }
-      }
-    }
-    
-    // Ensure we have valid dates - if still null, use current date range
-    if (!periodStartDate || !periodEndDate) {
-      const today = new Date()
-      periodStartDate = new Date(today.getFullYear(), today.getMonth(), 1, 0, 0, 0, 0)
-      periodEndDate = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59, 999)
-      console.log(`[PAYROLL RUN] Using fallback period dates: ${periodStartDate.toISOString()} to ${periodEndDate.toISOString()}`)
-    }
-    
-    // Build where clause - only add date filter if period dates are available
+
+    // Build where clause — NO date filter; all rows from this import for selected employees
     const whereClause: any = {
       importId: sourceImportId,
       linkedEmployeeId: { in: selectedEmployeeIds },
     }
-    
-    // Only filter by date range if both dates are available
-    if (periodStartDate && periodEndDate) {
-      whereClause.workDate = {
-        gte: periodStartDate,
-        lte: periodEndDate,
-      }
-      console.log(`[PAYROLL RUN] Filtering by date range: ${periodStartDate.toISOString()} to ${periodEndDate.toISOString()}`)
-    } else {
-      console.log(`[PAYROLL RUN] No date range filter applied (periodStart: ${periodStartDate?.toISOString()}, periodEnd: ${periodEndDate?.toISOString()})`)
-    }
+    console.log(`[PAYROLL RUN] Including ALL rows from import (no date filter) to avoid timezone boundary issues`)
     
     // Get all import rows for selected employees (we'll calculate minutes from inTime/outTime if needed)
     importRows = await (prisma as any).payrollImportRow?.findMany({
@@ -223,15 +168,41 @@ export async function POST(request: NextRequest) {
       },
     })
     
-    // Debug: Log sample work dates to help diagnose timezone issues
+    // Derive period dates from actual row data (no timezone boundary issues)
     if (importRows.length > 0) {
+      const rowWorkDates = importRows.map((r: any) => new Date(r.workDate)).filter((d: Date) => !isNaN(d.getTime()))
+      if (rowWorkDates.length > 0) {
+        const minDate = new Date(Math.min(...rowWorkDates.map((d: Date) => d.getTime())))
+        const maxDate = new Date(Math.max(...rowWorkDates.map((d: Date) => d.getTime())))
+        periodStartDate = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate(), 0, 0, 0, 0)
+        periodEndDate = new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate(), 23, 59, 59, 999)
+        console.log(`[PAYROLL RUN] Period derived from actual rows: ${periodStartDate.toISOString()} to ${periodEndDate.toISOString()}`)
+      }
+
       const sampleDates = importRows.slice(0, 3).map((row: any) => ({
         workDate: row.workDate?.toISOString(),
         employeeId: row.linkedEmployeeId,
       }))
       console.log(`[PAYROLL RUN] Sample work dates from found rows:`, sampleDates)
     }
-    
+
+    // Fallback period if no rows (should not happen)
+    if (!periodStartDate || !periodEndDate) {
+      if (payrollImport.periodStart) {
+        const s = new Date(payrollImport.periodStart)
+        periodStartDate = new Date(s.getFullYear(), s.getMonth(), s.getDate(), 0, 0, 0, 0)
+      }
+      if (payrollImport.periodEnd) {
+        const e = new Date(payrollImport.periodEnd)
+        periodEndDate = new Date(e.getFullYear(), e.getMonth(), e.getDate(), 23, 59, 59, 999)
+      }
+    }
+    if (!periodStartDate || !periodEndDate) {
+      const today = new Date()
+      periodStartDate = new Date(today.getFullYear(), today.getMonth(), 1, 0, 0, 0, 0)
+      periodEndDate = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59, 999)
+    }
+
     console.log(`[PAYROLL RUN] Found ${importRows.length} linked import rows for import ${sourceImportId} with ${selectedEmployeeIds.length} selected employees`)
     
     // Check if we have any linked rows BEFORE creating the run
