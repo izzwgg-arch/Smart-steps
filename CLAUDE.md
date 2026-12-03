@@ -92,6 +92,13 @@ Server layout — **verified live on 2026-09-23** (hostname `vmi3008231`):
   last selected day (e.g. the 30th) from the per-employee payroll report until
   2026-12-01 (`parseDateRangeParams` in
   `lib/payroll/employeeMonthlyReportBuilder.ts`).
+  Same trap in timesheet **edits** until 2026-12-03: `PUT /api/timesheets/[id]`
+  saved the header `startDate`/`endDate` with `new Date('YYYY-MM-DD')` (UTC
+  midnight) while POST and the entries used `parseDateOnly` (NY midnight), so
+  every edited timesheet listed one day early (T-2050 showed Nov 21–26 for the
+  week of Nov 22–27). Use `parseDateOnly` from `lib/dateUtils.ts` for any
+  date-only value written to the DB. Timesheet header dates at `00:00Z` in the
+  DB are rows saved by that bug.
 
 **`deploy/pm2.config.js` does not describe the live process.** It specifies
 cluster mode, 2 instances and `/var/log/aplus-center/*` logs; the live process

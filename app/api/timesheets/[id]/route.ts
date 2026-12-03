@@ -261,8 +261,15 @@ export async function PUT(
         clientId: timesheetData.clientId || timesheet.clientId,
         bcbaId: timesheetData.bcbaId || timesheet.bcbaId,
         insuranceId: (timesheetData as any).insuranceId !== undefined ? (timesheetData as any).insuranceId : (timesheet.insuranceId || ((timesheet as any).bcbaInsuranceId || null)), // Fallback to bcbaInsuranceId for migration
-        startDate: (timesheetData as any).startDate ? new Date((timesheetData as any).startDate) : timesheet.startDate, // Accept any date format
-        endDate: (timesheetData as any).endDate ? new Date((timesheetData as any).endDate) : timesheet.endDate, // Accept any date format
+        // parseDateOnly, same as POST and the entries below: new Date('YYYY-MM-DD') is UTC
+        // midnight, i.e. 7 PM the day before in New York, which made every edited
+        // timesheet's header dates display one day early (e.g. T-2050, 2026-11-26).
+        startDate: (timesheetData as any).startDate
+          ? parseDateOnly(String((timesheetData as any).startDate), (timesheetData as any).timezone || timesheet.timezone)
+          : timesheet.startDate,
+        endDate: (timesheetData as any).endDate
+          ? parseDateOnly(String((timesheetData as any).endDate), (timesheetData as any).timezone || timesheet.timezone)
+          : timesheet.endDate,
         timezone: (timesheetData as any).timezone || timesheet.timezone,
         lastEditedBy: session.user.id,
         lastEditedAt: new Date(),
