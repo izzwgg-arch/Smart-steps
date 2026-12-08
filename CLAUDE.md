@@ -309,6 +309,10 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-08**: bulk timesheet PDF download as a ZIP (`f602a43`), plus the
+  timesheet edit-date fix (`450da7d`, committed 2026-12-03 but not deployed
+  until now; user-approved to ship together) — routine deploy. Backup:
+  `/root/deploy-backups/20261208_194210_bulkpdf/`.
 - **2026-12-01 (evening)**: per-employee payroll report now includes the end
   date (`e3a122a`) — routine deploy. Backup:
   `/root/deploy-backups/20261201_200604_payrollenddate/`.
