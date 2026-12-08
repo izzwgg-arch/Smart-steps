@@ -12,6 +12,19 @@ import { exportToCSV, exportToExcel, formatTimesheetsForExport, formatTimesheetF
 import { RowActionsMenu } from '@/components/shared/RowActionsMenu'
 import { ConfirmDeleteModal } from '@/components/shared/ConfirmDeleteModal'
 import { formatInvoiceNumberForDisplay } from '@/lib/timesheet-ids'
+import { createZip, safeFileName, type ZipEntry } from '@/lib/utils/zip'
+
+/** YYYY-MM-DD in New York time, for file names. */
+function fileDate(value: string): string {
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'America/New_York',
+  }).format(d)
+}
 
 interface TimesheetListItem {
   id: string
@@ -71,6 +84,8 @@ export function TimesheetsList({ isArchive = false }: { isArchive?: boolean }) {
   const [selectedTimesheets, setSelectedTimesheets] = useState<Set<string>>(new Set())
   const [canCreateInvoice, setCanCreateInvoice] = useState(false)
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false)
+  const [isDownloadingPdfs, setIsDownloadingPdfs] = useState(false)
+  const seenTimesheetsRef = useRef<Map<string, TimesheetListItem>>(new Map())
 
   useEffect(() => {
     fetchTimesheets()
@@ -546,6 +561,92 @@ export function TimesheetsList({ isArchive = false }: { isArchive?: boolean }) {
     }
   }
 
+  // Remember every timesheet row seen, so a selection that spans several
+  // pages can still name its PDFs by client and date.
+  useEffect(() => {
+    for (const ts of timesheets) seenTimesheetsRef.current.set(ts.id, ts)
+  }, [timesheets])
+
+  /**
+   * Bulk download: fetch each selected timesheet's PDF (same route as Print)
+   * one at a time and save them together as a single ZIP. Zipping happens in
+   * the browser so a large selection never hits the proxy timeout.
+   */
+  const handleDownloadPdfs = async () => {
+    const ids = Array.from(selectedTimesheets)
+    if (ids.length === 0) {
+      toast.error('Please select at least one timesheet')
+      return
+    }
+
+    setIsDownloadingPdfs(true)
+    const toastId = toast.loading(`Preparing PDFs (0 of ${ids.length})...`)
+    const files: ZipEntry[] = []
+    const failed: string[] = []
+
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i]
+        const ts = seenTimesheetsRef.current.get(id)
+        const label = ts?.timesheetNumber || id
+        toast.loading(`Preparing PDFs (${i + 1} of ${ids.length})...`, { id: toastId })
+        try {
+          const res = await fetch(`/api/timesheets/${id}/pdf`, {
+            credentials: 'include',
+            headers: { Accept: 'application/pdf' },
+          })
+          const contentType = res.headers.get('content-type') || ''
+          if (!res.ok || !contentType.includes('application/pdf')) {
+            let reason = `HTTP ${res.status}`
+            try {
+              const body = await res.json()
+              reason = body.message || body.error || reason
+            } catch {}
+            failed.push(`${label}: ${reason}`)
+            continue
+          }
+          const data = new Uint8Array(await res.arrayBuffer())
+          const start = ts ? fileDate(ts.startDate) : ''
+          const name = ts
+            ? safeFileName([ts.timesheetNumber, ts.client.name, start].filter(Boolean).join(' - '))
+            : safeFileName(`timesheet-${id}`)
+          files.push({ name: `${name}.pdf`, data })
+        } catch (error: any) {
+          failed.push(`${label}: ${error?.message || 'network error'}`)
+        }
+      }
+
+      if (files.length === 0) {
+        toast.error(`No PDFs could be downloaded. ${failed.slice(0, 3).join('; ')}`, { id: toastId })
+        return
+      }
+
+      const zip = createZip(files)
+      // createZip allocates a fresh, exactly-sized buffer, so .buffer is the whole archive
+      const blob = new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `timesheets-${fileDate(new Date().toISOString())}.zip`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+
+      if (failed.length > 0) {
+        console.error('[BULK_PDF] Skipped timesheets:', failed)
+        toast.error(
+          `Downloaded ${files.length} PDF(s). Skipped ${failed.length}: ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '...' : ''}`,
+          { id: toastId, duration: 8000 }
+        )
+      } else {
+        toast.success(`Downloaded ${files.length} PDF(s) as a ZIP`, { id: toastId })
+      }
+    } finally {
+      setIsDownloadingPdfs(false)
+    }
+  }
+
   const handleClearSelection = () => {
     setSelectedTimesheets(new Set())
   }
@@ -637,6 +738,17 @@ export function TimesheetsList({ isArchive = false }: { isArchive?: boolean }) {
                   <span>Move to archive ({selectedTimesheets.size})</span>
                 </button>
               )}
+              <button
+                onClick={handleDownloadPdfs}
+                disabled={isDownloadingPdfs}
+                className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
+                title="Download the selected timesheets as PDFs in one ZIP file"
+              >
+                <Download className="w-4 h-4" />
+                <span>
+                  {isDownloadingPdfs ? 'Downloading...' : `Download PDFs (${selectedTimesheets.size})`}
+                </span>
+              </button>
               <button
                 onClick={handleClearSelection}
                 className="px-4 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300"

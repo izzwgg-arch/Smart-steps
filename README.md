@@ -32,6 +32,13 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     left with no lines is soft-deleted); its entries are marked un-invoiced so it can be
     re-invoiced after re-approval. Timesheets on a SENT/PAID/partially-paid invoice are
     refused — use an invoice adjustment for those.
+  - **Bulk PDF download**: tick timesheets on the Timesheets page (or its archive)
+    and click **Download PDFs (n)** to get one ZIP with a PDF per timesheet, named
+    `<timesheet #> - <client> - <start date>.pdf`. The browser fetches each PDF from
+    `/api/timesheets/[id]/pdf` (the Print route) one at a time and zips them itself
+    (`lib/utils/zip.ts`, no dependency), so big selections never hit nginx's 120 s
+    proxy timeout. Timesheets that fail (e.g. no entries) are skipped and listed.
+    Regular timesheets only; BCBA timesheets don't have it yet.
 - **Parent ABC notes**: Per-row behavior tracking (Antecedent / Behavior /
   Consequence on every line, not one behavior per sheet)
 - **Multiple services per day**: A BCBA can log Treatment Planning and Supervision on the
