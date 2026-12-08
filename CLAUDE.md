@@ -309,6 +309,12 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-08**: timesheet hours feed for the ABA Tracker
+  (`/api/public/tracker/timesheet-usage`, see README) — routine deploy, no
+  schema change. `TRACKER_API_TOKEN` was added to `/var/www/aplus-center/.env`
+  (the Tracker holds the same value as `TIMESHEET_API_TOKEN` in its
+  `.env.local`); changing it needs a `pm2 restart aplus-center` here AND a
+  restart of `smart-steps` on the Tracker server. Never print it.
 - **2026-12-08**: bulk timesheet PDF download as a ZIP (`f602a43`), plus the
   timesheet edit-date fix (`450da7d`, committed 2026-12-03 but not deployed
   until now; user-approved to ship together) — routine deploy. Backup:

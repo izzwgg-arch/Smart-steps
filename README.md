@@ -23,6 +23,17 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
   client's page (`/clients/[id]/edit`) has an **Authorizations** tab with the
   same view locked to that client, also reachable from the Clients list row
   menu. Admin / Super Admin only, like the API under `/api/admin/insurance-codes`.
+- **Timesheet hours feed for the ABA Tracker** (2026-12-08):
+  `GET /api/public/tracker/timesheet-usage?from=YYYY-MM-DD&to=YYYY-MM-DD[&clientIds=…]`
+  returns timesheet hours per (client, service day, service type, invoice), with
+  each invoice's number, status and last payment date, plus the client list. The
+  Smart Steps ABA Tracker (other repo, other server) reads it to fill its
+  Authorizations pages (used / billed / paid). Read-only. Protected by a shared
+  secret: `TRACKER_API_TOKEN` in `.env`, sent as `Authorization: Bearer …`; with
+  no token set the route answers 401 to everything. No signatures, notes or
+  provider names leave this app. Service types use the Insurance Codes
+  normalization (regular "DR"/"DC" → DirectCare, "SV" → Supervision; BCBA lines
+  by their written type). A deleted or VOID invoice counts as not invoiced.
 - **Timesheet System**: Create, submit, approve, and lock timesheets with workflow
   - **Unapprove to correct mistakes**: an APPROVED or EMAILED timesheet (regular or
     BCBA) can be unapproved from its row menu by admins or users with the
