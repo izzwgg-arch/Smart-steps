@@ -309,6 +309,9 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-10 (late)**: insurance-payments page shows what it actually received
+  when an answer cannot be read (`6b506cd`), user-approved, routine. Backup:
+  `/root/deploy-backups/20261210_223931_eoberror/`.
 - **2026-12-10 (evening)**: roles with "Record payments" can upload insurance
   payment files (`b0ab313`), user-approved, no schema or package change. Backup:
   `/root/deploy-backups/20261210_201335_eobaccess/`.
