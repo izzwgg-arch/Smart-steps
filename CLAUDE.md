@@ -309,6 +309,9 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-10 (evening)**: roles with "Record payments" can upload insurance
+  payment files (`b0ab313`), user-approved, no schema or package change. Backup:
+  `/root/deploy-backups/20261210_201335_eobaccess/`.
 - **2026-12-10**: insurance payments (`f567b2c`) and supervision counted once
   (`18b39ba`), user-approved. The three `Remittance*` tables were created by psql
   before the restart and handed to the app's database user (`ALTER TABLE ...
