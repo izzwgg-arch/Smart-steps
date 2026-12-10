@@ -34,6 +34,8 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
   provider names leave this app. Service types use the Insurance Codes
   normalization (regular "DR"/"DC" → DirectCare, "SV" → Supervision; BCBA lines
   by their written type). A deleted or VOID invoice counts as not invoiced.
+  Supervision entered by both the BCBA and the therapist is sent once
+  (`lib/supervisionOnce.ts`, see "Supervision is deliberately recorded twice").
 - **Insurance payments** (2026-12-10): Invoices -> **Insurance payments**
   (`/invoices/insurance-payments`, Admin / Super Admin). Upload the PDFs the
   insurance issues and see, per child, day and CPT code, what was paid, denied
@@ -309,6 +311,10 @@ Three deliberate asymmetries, all load-bearing:
 `SV` entry on the provider's regular timesheet and as a `Supervision` entry on the BCBA's
 timesheet — 415 exact-match pairs (same client, date and time) exist in production. Because
 client matching is same-type only, both sides save. Do not "fix" this as duplication.
+**It is recorded twice but USED once** (2026-12-10): `countSupervisionOnce()` in
+`lib/supervisionOnce.ts` keeps the BCBA's line and drops the therapist's for that child and
+day (the therapist's counts when there is no BCBA line). Used by the Tracker feed, Insurance
+payments and Insurance Codes (authorizations set to "Both"). Payroll still counts both.
 
 Conflicts come back as `code: 'OVERLAP_CONFLICT'` with a `conflicts` array; both forms
 highlight the offending rows and show the reason. **Both forms also flag live while you

@@ -1,6 +1,7 @@
 import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from 'date-fns'
 import { prisma } from '@/lib/prisma'
 import { minutesToUnits } from '@/lib/billing-client'
+import { countSupervisionOnce } from '@/lib/supervisionOnce'
 import { buildEntryWhereClause, buildTimesheetWhereClause } from '@/lib/reports/queryBuilder'
 import { SERVICE_TYPE_OPTIONS, type InsuranceCodeServiceType } from './constants'
 import { normalizeInsuranceCodesServiceType } from './normalizeServiceType'
@@ -117,7 +118,20 @@ const calcAuthorizationUsageInternal = (
   monthRange: { start: string; end: string },
   includeDebug: boolean
 ): AuthorizationUsageResult => {
-  const entries = context.entries
+  // An authorization for both timesheet kinds sees the same supervision hour twice.
+  const entries =
+    authRow.appliesTo === 'BOTH'
+      ? countSupervisionOnce(
+          context.entries.filter((e) => e.timesheet.insuranceId === authRow.insuranceId),
+          (e) => ({
+            clientId: e.timesheet.clientId,
+            day: toDateOnlyString(e.date),
+            service: normalizeEntryServiceType(e),
+            source: e.timesheet.isBCBA ? 'BCBA' : 'REGULAR',
+            amount: e.minutes,
+          })
+        )
+      : context.entries
   const unitMinutes = getAuthUnitMinutes(authRow, context.unitMinutesByInsurance)
   const authStart = toDateOnlyString(authRow.startDate)
   const authEnd = toDateOnlyString(authRow.endDate)

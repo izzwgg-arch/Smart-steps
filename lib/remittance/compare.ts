@@ -5,6 +5,7 @@
  * Everything is per child, service day and procedure code, in 15-minute units.
  * Dollars are never compared: invoice rates differ from what the insurance pays.
  */
+import { countSupervisionOnce } from '../supervisionOnce'
 import { countsAsPaid } from './parse'
 
 export interface PaidLine {
@@ -46,26 +47,15 @@ export function codeForService(service: string): string | null {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/**
- * Timesheet units keyed "client|day|code". The same supervision hour is written
- * on both the BCBA's and the therapist's timesheet and billed once, so when
- * both have it only the BCBA's counts.
- */
+/** Timesheet units keyed "client|day|code", supervision counted once. */
 export function timesheetUnitsByDay(rows: TimesheetRow[]): Map<string, number> {
-  const bySource = new Map<string, { BCBA: number; REGULAR: number }>()
-  for (const r of rows) {
+  const out = new Map<string, number>()
+  for (const r of countSupervisionOnce(rows, (r) => ({ ...r, amount: r.units }))) {
     const code = codeForService(r.service)
     if (!code) continue
     const key = `${r.clientId}|${r.day}|${code}`
-    const entry = bySource.get(key) ?? { BCBA: 0, REGULAR: 0 }
-    entry[r.source] += r.units
-    bySource.set(key, entry)
+    out.set(key, round2((out.get(key) ?? 0) + r.units))
   }
-  const out = new Map<string, number>()
-  bySource.forEach((v, key) => {
-    const supervision = key.endsWith('|97155')
-    out.set(key, round2(supervision ? v.BCBA || v.REGULAR : v.BCBA + v.REGULAR))
-  })
   return out
 }
 

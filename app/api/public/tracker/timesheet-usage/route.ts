@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normalizeServiceType'
 import { netPaidByDay } from '@/lib/remittance/compare'
 import { toPaidLine } from '@/lib/remittance/server'
+import { countSupervisionOnce } from '@/lib/supervisionOnce'
 
 /**
  * Read-only timesheet hours for the Smart Steps ABA Tracker (a separate app on a
@@ -20,7 +21,8 @@ import { toPaidLine } from '@/lib/remittance/server'
  * payload stays small and never carries signatures, notes or provider names.
  * Service types use the same normalization as this app's Insurance Codes page:
  * regular timesheet lines "DR"/"DC" -> DirectCare, "SV" -> Supervision; BCBA
- * lines by their written type (Supervision, Parent Training, ...).
+ * lines by their written type (Supervision, Parent Training, ...). Supervision
+ * entered by both the BCBA and the therapist is sent once (the BCBA's line).
  *
  * `paidDays` is what the insurance really paid, from the uploaded Medicaid / MVP
  * files (Invoices > Insurance payments): one entry per client, service day and
@@ -138,7 +140,7 @@ export async function GET(request: NextRequest) {
           prisma.invoiceEntry.groupBy({
             by: ['invoiceId', 'timesheetId'],
             where: { invoiceId: { in: invoiceIds } },
-            _sum: { units: true, amount: true },
+            _max: { rate: true },
           }),
           prisma.payment.groupBy({
             by: ['invoiceId'],
@@ -154,25 +156,34 @@ export async function GET(request: NextRequest) {
     )
     const lastPaid = new Map(payments.map((p) => [p.invoiceId, p._max.paymentDate]))
 
-    // Dollar rate per (invoice, timesheet): amount / units on that invoice.
+    // Dollar rate per (invoice, timesheet). Supervision on a therapist's
+    // timesheet is invoiced at $0 (lib/billing.ts), so it gets no dollars below.
     const rateFor = new Map<string, number>()
     for (const line of invoiceLines) {
-      const units = num(line._sum.units)
-      if (units > 0) rateFor.set(`${line.invoiceId}|${line.timesheetId}`, num(line._sum.amount) / units)
+      rateFor.set(`${line.invoiceId}|${line.timesheetId}`, num(line._max.rate))
     }
 
     type Row = { c: string; d: string; s: string; m: number; u: number; a: number | null; i: string | null }
     const rows = new Map<string, Row>()
-    for (const e of entries) {
-      const d = clinicDay(e.date)
+    const lines = entries.map((e) => {
+      const source: 'BCBA' | 'REGULAR' = e.timesheet.isBCBA ? 'BCBA' : 'REGULAR'
+      const service = normalizeInsuranceCodesServiceType(source, e.notes || e.timesheet.serviceType) || 'Unknown'
+      return { e, d: clinicDay(e.date), source, service }
+    })
+    const counted = countSupervisionOnce(lines, (l) => ({
+      clientId: l.e.timesheet.clientId,
+      day: l.d,
+      service: l.service,
+      source: l.source,
+      amount: num(l.e.minutes),
+    }))
+    for (const { e, d, source, service } of counted) {
       if (d < from || d > to) continue
       const ts = e.timesheet
-      const source = ts.isBCBA ? 'BCBA' : 'REGULAR'
-      const raw = e.notes || ts.serviceType
-      const service = normalizeInsuranceCodesServiceType(source, raw) || 'Unknown'
       const invoiceId = ts.invoiceId && liveInvoice.has(ts.invoiceId) ? ts.invoiceId : null
       const units = num(e.units)
-      const rate = invoiceId ? rateFor.get(`${invoiceId}|${e.timesheetId}`) : undefined
+      const free = source === 'REGULAR' && service === 'Supervision'
+      const rate = invoiceId && !free ? rateFor.get(`${invoiceId}|${e.timesheetId}`) : undefined
       const key = `${ts.clientId}|${d}|${service}|${invoiceId || ''}`
       let row = rows.get(key)
       if (!row) {
