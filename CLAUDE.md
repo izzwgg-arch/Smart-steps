@@ -309,6 +309,14 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-10**: insurance payments (`f567b2c`) and supervision counted once
+  (`18b39ba`), user-approved. The three `Remittance*` tables were created by psql
+  before the restart and handed to the app's database user (`ALTER TABLE ...
+  OWNER TO aplususer`; tables made as `postgres` are otherwise unreadable to the
+  app). Backup (build + database dump):
+  `/root/deploy-backups/20261210_192616_insurancepay/`. `npm install` on the
+  server strips the `libc` lines from `package-lock.json`; that is cosmetic, put
+  it back with `git checkout -- package-lock.json` or the next pull is blocked.
 - **2026-12-08**: timesheet hours feed for the ABA Tracker
   (`/api/public/tracker/timesheet-usage`, see README) — routine deploy, no
   schema change. `TRACKER_API_TOKEN` was added to `/var/www/aplus-center/.env`
@@ -353,7 +361,8 @@ the constant in `lib/cron.ts`), and the Tuesday runs from 2026-10-13 to
 2026-11-17 all logged `0 invoice(s) created for 0 client(s)`. Invoices are
 being created manually on other days; whether that is intended is unconfirmed.
 
-**Insurance payments (2026-12-10) needs its tables BEFORE the new code runs:**
+**Insurance payments needs its tables BEFORE the new code runs** (done in
+production 2026-12-10; this matters for any other database):
 `prisma/migrations/20261210000000_remittance_statements/migration.sql` (three new
 tables, idempotent). The Tracker feed queries them, so restarting without them
 breaks the Tracker's hours. `package.json` changed too (`pdfjs-dist`, pinned to
