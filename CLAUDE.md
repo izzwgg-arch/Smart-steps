@@ -353,6 +353,12 @@ the constant in `lib/cron.ts`), and the Tuesday runs from 2026-10-13 to
 2026-11-17 all logged `0 invoice(s) created for 0 client(s)`. Invoices are
 being created manually on other days; whether that is intended is unconfirmed.
 
+**Insurance payments (2026-12-10) needs its tables BEFORE the new code runs:**
+`prisma/migrations/20261210000000_remittance_statements/migration.sql` (three new
+tables, idempotent). The Tracker feed queries them, so restarting without them
+breaks the Tracker's hours. `package.json` changed too (`pdfjs-dist`, pinned to
+5.6.205 because 5.7 needs Node 22), so the install step is required.
+
 ### If the change includes a Prisma migration
 
 **`prisma migrate deploy` is NOT usable on this server (verified 2026-09-23).**

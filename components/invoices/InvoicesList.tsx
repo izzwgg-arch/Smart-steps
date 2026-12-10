@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
-import { Plus, Download, Search, Edit, Trash2, Eye, FileText, FileSpreadsheet } from 'lucide-react'
+import { Plus, Download, Search, Edit, Trash2, Eye, FileText, FileSpreadsheet, Upload } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { exportToCSV, exportToExcel, formatInvoicesForExport } from '@/lib/exportUtils'
@@ -264,6 +264,13 @@ export function InvoicesList() {
                   </div>
                 )}
               </div>
+              <Link
+                href="/invoices/insurance-payments"
+                className="px-4 py-2 bg-white text-gray-700 rounded-md hover:bg-gray-100 flex items-center space-x-2"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Insurance payments</span>
+              </Link>
               <Link
                 href="/invoices/new"
                 className="px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 flex items-center space-x-2"

@@ -34,6 +34,32 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
   provider names leave this app. Service types use the Insurance Codes
   normalization (regular "DR"/"DC" → DirectCare, "SV" → Supervision; BCBA lines
   by their written type). A deleted or VOID invoice counts as not invoiced.
+- **Insurance payments** (2026-12-10): Invoices -> **Insurance payments**
+  (`/invoices/insurance-payments`, Admin / Super Admin). Upload the PDFs the
+  insurance issues and see, per child, day and CPT code, what was paid, denied
+  or corrected next to the timesheets.
+  - Reads **Medicaid (eMedNY) remittance statements** and **MVP "Claim Details"
+    pages** (provider portal, printed to PDF, one claim each). Scanned paper is
+    refused. A file is also refused if any line cannot be read or the lines do
+    not add up to the total printed on it; nothing is ever half-read.
+  - Nothing is stored until **Save**. The PDF itself is never stored, only its
+    lines (`RemittanceStatement`, `RemittanceLine`). The same file cannot be
+    saved twice. Removing one takes its payments back out.
+  - The insurance's ID for a child is linked to the client once
+    (`RemittanceMember`). The first guess comes from which child's timesheets
+    match the paid days; a person confirms it by saving. The ID is NOT kept in
+    `Client.idNumber`, which prints on public invoices.
+  - Paid is counted in **units** (15 min), not dollars: the insurance's rates
+    are not this app's rates. A correction is a negative line plus a new one,
+    so lines are summed. Supervision is entered by both the BCBA and the
+    therapist but paid once, so it is compared once (97155).
+  - **Invoices are not touched**: no payment rows, no status changes.
+  - "Paid and not paid" tab: any date range, timesheets vs. paid per child.
+  - Code in `lib/remittance/`; tests: `npm run test:remittance` (made-up data;
+    never commit a real statement, this repo is public).
+  - The feed above also returns `paidDays` (`{c, d, code, u, a}`: client, day,
+    CPT code, units, dollars; zero units = denied), which the Tracker shows as
+    paid hours.
 - **Timesheet System**: Create, submit, approve, and lock timesheets with workflow
   - **Unapprove to correct mistakes**: an APPROVED or EMAILED timesheet (regular or
     BCBA) can be unapproved from its row menu by admins or users with the

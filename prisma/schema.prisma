@@ -221,6 +221,7 @@ model Client {
   visitAttestations     VisitAttestation[]
   formDocuments         FormDocument[]
   insuranceCodeAuthorizations InsuranceCodeAuthorization[]
+  remittanceMembers           RemittanceMember[]
 }
 
 model BCBA {
@@ -1132,4 +1133,56 @@ model AppEventLog {
   @@index([eventType])
   @@index([createdAt(sort: Desc)])
   @@map("appeventlog")
+}
+
+// ── Insurance remittances (Medicaid statements, MVP claim pages) ────────────
+// What the insurance paid, per child, service day and procedure code. Saved only
+// after someone reviewed the upload; the PDF itself is not kept. Days are plain
+// "YYYY-MM-DD" text: they are calendar days, not moments in time.
+
+model RemittanceStatement {
+  id            String   @id @default(cuid())
+  payer         String // MEDICAID | MVP
+  documentNo    String   @unique // Medicaid remittance number, or MVP claim number
+  statementDate String // YYYY-MM-DD
+  fileName      String
+  netPaid       Decimal  @db.Decimal(12, 2)
+  uploadedBy    String // User id
+  createdAt     DateTime @default(now())
+
+  lines RemittanceLine[]
+}
+
+model RemittanceLine {
+  id          String  @id @default(cuid())
+  statementId String
+  position    Int
+  memberId    String // The insurance's ID; see RemittanceMember for the child
+  memberName  String // As printed; Medicaid prints only the last name
+  claimNo     String
+  serviceDate String // YYYY-MM-DD
+  code        String // CPT code; "" on a denied claim that printed none
+  units       Decimal @db.Decimal(10, 3) // Negative when a claim is reversed
+  charged     Decimal @db.Decimal(10, 2)
+  paid        Decimal @db.Decimal(10, 2)
+  status      String // PAID | DENY | ADJT | VOID | PEND
+  detail      String  @default("")
+
+  statement RemittanceStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+
+  @@index([statementId])
+  @@index([memberId, serviceDate])
+  @@index([serviceDate])
+}
+
+// Which child an insurance ID belongs to. No clientId = not a child in this app.
+model RemittanceMember {
+  memberId  String   @id
+  clientId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
 }

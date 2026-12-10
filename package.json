@@ -14,7 +14,8 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "create-admin": "tsx scripts/create-admin.ts",
-    "test:payroll-report": "tsx --test lib/payroll/__tests__/employeeMonthlyReportBuilder.test.ts"
+    "test:payroll-report": "tsx --test lib/payroll/__tests__/employeeMonthlyReportBuilder.test.ts",
+    "test:remittance": "tsx --test lib/remittance/remittance.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.7.1",
@@ -30,6 +31,7 @@
     "next-auth": "^4.24.5",
     "node-cron": "^3.0.3",
     "nodemailer": "^7.0.0",
+    "pdfjs-dist": "5.6.205",
     "pdfkit": "^0.14.0",
     "playwright": "^1.40.0",
     "react": "^18.2.0",

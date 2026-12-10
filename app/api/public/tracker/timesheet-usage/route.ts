@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'crypto'
 import { prisma } from '@/lib/prisma'
 import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normalizeServiceType'
+import { netPaidByDay } from '@/lib/remittance/compare'
+import { toPaidLine } from '@/lib/remittance/server'
 
 /**
  * Read-only timesheet hours for the Smart Steps ABA Tracker (a separate app on a
@@ -19,6 +21,10 @@ import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normali
  * Service types use the same normalization as this app's Insurance Codes page:
  * regular timesheet lines "DR"/"DC" -> DirectCare, "SV" -> Supervision; BCBA
  * lines by their written type (Supervision, Parent Training, ...).
+ *
+ * `paidDays` is what the insurance really paid, from the uploaded Medicaid / MVP
+ * files (Invoices > Insurance payments): one entry per client, service day and
+ * CPT code, corrections already applied. Zero units = it was denied.
  */
 
 const CLINIC_TZ = 'America/New_York'
@@ -98,6 +104,17 @@ export async function GET(request: NextRequest) {
         },
       }),
     ])
+
+    const remittanceLines = await prisma.remittanceLine.findMany({
+      where: { serviceDate: { gte: from, lte: to } },
+    })
+    const members = await prisma.remittanceMember.findMany({
+      where: { clientId: clientIds.length ? { in: clientIds } : { not: null } },
+    })
+    const clientOf = new Map(members.map((m) => [m.memberId, m.clientId]))
+    const paidDays = netPaidByDay(
+      remittanceLines.filter((l) => clientOf.get(l.memberId)).map(toPaidLine)
+    ).map((d) => ({ c: clientOf.get(d.memberId), d: d.day, code: d.code, u: d.units, a: d.amount }))
 
     const invoiceIds = Array.from(
       new Set(entries.map((e) => e.timesheet.invoiceId).filter((v): v is string => !!v))
@@ -194,6 +211,7 @@ export async function GET(request: NextRequest) {
       clients,
       invoices: invoicesOut,
       rows: outRows,
+      paidDays,
     })
   } catch (error) {
     console.error('[tracker/timesheet-usage] failed', error)
