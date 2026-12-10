@@ -1,6 +1,7 @@
 /** Database side of the insurance payments feature. */
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { getUserPermissions } from '@/lib/permissions'
 import { prisma } from '@/lib/prisma'
 import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normalizeServiceType'
 import {
@@ -17,12 +18,24 @@ import { isPdf, pdfTextLines } from './pdfText'
 
 export const MAX_STATEMENT_BYTES = 10 * 1024 * 1024
 
-/** Payments are admin work here, the same as recording one on an invoice. */
-export async function remittanceUser(): Promise<{ id: string } | null> {
-  const session = await getServerSession(authOptions)
-  const role = session?.user?.role
-  return session && (role === 'ADMIN' || role === 'SUPER_ADMIN') ? { id: session.user.id } : null
+export interface RemittanceUser {
+  id: string
+  isAdmin: boolean
 }
+
+/** Admins, and anyone whose role has "Record payments" (`invoices.payment`). */
+export async function remittanceUser(): Promise<RemittanceUser | null> {
+  const session = await getServerSession(authOptions)
+  if (!session?.user) return null
+  const { id, role } = session.user
+  if (role === 'ADMIN' || role === 'SUPER_ADMIN') return { id, isAdmin: true }
+  const permissions = await getUserPermissions(id)
+  return permissions['invoices.payment']?.canView === true ? { id, isAdmin: false } : null
+}
+
+/** Admins can take out any saved file, others only one they uploaded. */
+export const canRemoveStatement = (user: RemittanceUser, statement: { uploadedBy: string }) =>
+  user.isAdmin || statement.uploadedBy === user.id
 
 export async function readStatement(file: unknown): Promise<ParseResult & { fileName: string }> {
   if (!(file instanceof File)) return { ok: false, error: 'Choose a PDF file.', fileName: '' }

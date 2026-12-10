@@ -37,9 +37,11 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
   Supervision entered by both the BCBA and the therapist is sent once
   (`lib/supervisionOnce.ts`, see "Supervision is deliberately recorded twice").
 - **Insurance payments** (2026-12-10): Invoices -> **Insurance payments**
-  (`/invoices/insurance-payments`, Admin / Super Admin). Upload the PDFs the
-  insurance issues and see, per child, day and CPT code, what was paid, denied
-  or corrected next to the timesheets.
+  (`/invoices/insurance-payments`, admins and any role with "Record payments",
+  `invoices.payment`; a non-admin can remove only files they uploaded). The ABA
+  Tracker's Authorizations page links here. Upload the PDFs the insurance
+  issues and see, per child, day and CPT code, what was paid, denied or corrected
+  next to the timesheets.
   - Reads **Medicaid (eMedNY) remittance statements** and **MVP "Claim Details"
     pages** (provider portal, printed to PDF, one claim each). Scanned paper is
     refused. A file is also refused if any line cannot be read or the lines do

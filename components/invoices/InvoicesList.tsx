@@ -35,7 +35,7 @@ interface Invoice {
   }>
 }
 
-export function InvoicesList() {
+export function InvoicesList({ showInsurancePayments }: { showInsurancePayments: boolean }) {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false) // Separate state for search loading
@@ -233,6 +233,15 @@ export function InvoicesList() {
           <h1 className="text-3xl font-bold text-gray-900">Invoices</h1>
         </div>
         <div className="flex space-x-3">
+          {showInsurancePayments && (
+            <Link
+              href="/invoices/insurance-payments"
+              className="px-4 py-2 bg-white text-gray-700 rounded-md hover:bg-gray-100 flex items-center space-x-2"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Insurance payments</span>
+            </Link>
+          )}
           {userRole === 'ADMIN' && (
             <>
               <div className="relative" ref={exportMenuRef}>
@@ -264,13 +273,6 @@ export function InvoicesList() {
                   </div>
                 )}
               </div>
-              <Link
-                href="/invoices/insurance-payments"
-                className="px-4 py-2 bg-white text-gray-700 rounded-md hover:bg-gray-100 flex items-center space-x-2"
-              >
-                <Upload className="w-4 h-4" />
-                <span>Insurance payments</span>
-              </Link>
               <Link
                 href="/invoices/new"
                 className="px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 flex items-center space-x-2"

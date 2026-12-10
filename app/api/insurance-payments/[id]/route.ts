@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { createAuditLog } from '@/lib/audit'
-import { remittanceUser, reviewStatement, toPaidLine } from '@/lib/remittance/server'
+import { canRemoveStatement, remittanceUser, reviewStatement, toPaidLine } from '@/lib/remittance/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,6 +30,9 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const s = await prisma.remittanceStatement.findUnique({ where: { id: params.id } })
   if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!canRemoveStatement(user, s)) {
+    return NextResponse.json({ error: 'Only an admin can remove a file someone else uploaded.' }, { status: 403 })
+  }
   await prisma.remittanceStatement.delete({ where: { id: s.id } })
   await createAuditLog({
     action: 'DELETE',

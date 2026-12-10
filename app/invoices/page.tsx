@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { DashboardNav } from '@/components/DashboardNav'
 import { InvoicesList } from '@/components/invoices/InvoicesList'
 import { canAccessRoute } from '@/lib/permissions'
+import { remittanceUser } from '@/lib/remittance/server'
 
 export default async function InvoicesPage() {
   const session = await getServerSession(authOptions)
@@ -22,7 +23,7 @@ export default async function InvoicesPage() {
     <div className="min-h-screen">
       <DashboardNav userRole={session.user.role} />
       <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
-        <InvoicesList />
+        <InvoicesList showInsurancePayments={!!(await remittanceUser())} />
       </main>
     </div>
   )

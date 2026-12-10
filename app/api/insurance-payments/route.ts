@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createAuditLog } from '@/lib/audit'
-import { readStatement, remittanceUser } from '@/lib/remittance/server'
+import { canRemoveStatement, readStatement, remittanceUser } from '@/lib/remittance/server'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  if (!(await remittanceUser())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const user = await remittanceUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const [statements, members, denied] = await Promise.all([
     prisma.remittanceStatement.findMany({ orderBy: [{ statementDate: 'desc' }, { createdAt: 'desc' }] }),
     prisma.remittanceLine.groupBy({
@@ -36,6 +37,7 @@ export async function GET() {
         deniedCount: deniedOf.get(s.id) ?? 0,
         from: starts[0] ?? null,
         to: ends[ends.length - 1] ?? null,
+        canRemove: canRemoveStatement(user, s),
       }
     }),
   })
