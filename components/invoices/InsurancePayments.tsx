@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, Trash2
 import toast from 'react-hot-toast'
 import { formatCurrency } from '@/lib/utils'
 import { CODE_LABELS, type DayResult, type DayStatus } from '@/lib/remittance/compare'
+import { callApi, errorText, NO_ANSWER } from './remittanceApi'
 
 // globals.css forces one dark text colour on everything inside `bg-white`, and white
 // on every heading. Cards here use bg-[#fff] and plain divs so that red, amber and
@@ -102,10 +103,7 @@ function choicesFrom(review: Review): Choices {
 const isComplete = (p: Pending) =>
   p.state === 'ready' && !!p.review && !p.review.savedId && p.review.children.every((c) => p.choices[c.memberId])
 
-async function errorOf(res: Response, fallback: string) {
-  const body = await res.json().catch(() => null)
-  return (body && typeof body.error === 'string' && body.error) || fallback
-}
+const messageOf = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback
 
 export function InsurancePayments() {
   const [tab, setTab] = useState<'files' | 'overview'>('files')
@@ -153,12 +151,12 @@ function Files() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(API, { cache: 'no-store' })
-      if (!res.ok) throw new Error(await errorOf(res, 'The saved files could not be loaded.'))
-      setStatements((await res.json()).statements)
+      const res = await callApi<{ statements: StatementRow[] }>(API)
+      if (!res.ok) throw new Error(errorText(res.body, 'The saved files could not be loaded.'))
+      setStatements(res.body.statements)
       setLoadError('')
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'The saved files could not be loaded.')
+      setLoadError(messageOf(e, 'The saved files could not be loaded.'))
     }
   }, [])
 
@@ -174,15 +172,14 @@ function Files() {
     body.append('file', file)
     if (choices) body.append('links', JSON.stringify(linksFrom(choices)))
     try {
-      const res = await fetch(`${API}/preview`, { method: 'POST', body })
+      const res = await callApi<Review>(`${API}/preview`, { method: 'POST', body })
       if (!res.ok) {
-        patch(key, { state: 'error', error: await errorOf(res, 'The file could not be read.') })
+        patch(key, { state: 'error', error: errorText(res.body, 'The file could not be read.') })
         return
       }
-      const review: Review = await res.json()
-      patch(key, { state: 'ready', review, choices: choices ?? choicesFrom(review) })
-    } catch {
-      patch(key, { state: 'error', error: 'The file could not be sent. Check the internet connection and try again.' })
+      patch(key, { state: 'ready', review: res.body, choices: choices ?? choicesFrom(res.body) })
+    } catch (e) {
+      patch(key, { state: 'error', error: messageOf(e, NO_ANSWER) })
     }
   }
 
@@ -210,17 +207,18 @@ function Files() {
     body.append('file', p.file)
     body.append('links', JSON.stringify(linksFrom(p.choices)))
     try {
-      const res = await fetch(API, { method: 'POST', body })
+      const res = await callApi<{ id: string }>(API, { method: 'POST', body })
       if (!res.ok) {
         patch(p.key, { state: 'ready' })
-        toast.error(`${p.file.name}: ${await errorOf(res, 'Saving failed.')}`)
+        toast.error(`${p.file.name}: ${errorText(res.body, 'Saving failed.')}`)
         return false
       }
       setPending((list) => list.filter((x) => x.key !== p.key))
       return true
-    } catch {
+    } catch (e) {
+      // Saved or not cannot be known if the answer was swapped; the list below tells.
       patch(p.key, { state: 'ready' })
-      toast.error(`${p.file.name}: could not reach the server. Nothing was saved.`)
+      toast.error(`${p.file.name}: ${messageOf(e, NO_ANSWER)} Check the saved files below before trying again.`)
       return false
     }
   }
@@ -239,9 +237,15 @@ function Files() {
   const remove = async (s: StatementRow) => {
     const what = `${payerName(s.payer)} ${showDay(s.statementDate)}, ${formatCurrency(s.netPaid)}`
     if (!window.confirm(`Remove ${what}? Its hours will stop counting as paid. You can upload the file again later.`)) return
-    const res = await fetch(`${API}/${s.id}`, { method: 'DELETE' }).catch(() => null)
-    if (!res?.ok) {
-      toast.error('It could not be removed.')
+    try {
+      const res = await callApi(`${API}/${s.id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        toast.error(errorText(res.body, 'It could not be removed.'))
+        return
+      }
+    } catch (e) {
+      toast.error(messageOf(e, 'It could not be removed.'))
+      load()
       return
     }
     toast.success('Removed')
@@ -431,13 +435,12 @@ function SavedReview({ id }: { id: string }) {
   const [error, setError] = useState('')
   useEffect(() => {
     let gone = false
-    fetch(`${API}/${id}`, { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await errorOf(res, 'This file could not be opened.'))
-        const body = await res.json()
-        if (!gone) setReview(body)
+    callApi<Review>(`${API}/${id}`)
+      .then((res) => {
+        if (!res.ok) throw new Error(errorText(res.body, 'This file could not be opened.'))
+        if (!gone) setReview(res.body)
       })
-      .catch((e) => !gone && setError(e instanceof Error ? e.message : 'This file could not be opened.'))
+      .catch((e) => !gone && setError(messageOf(e, 'This file could not be opened.')))
     return () => {
       gone = true
     }
@@ -587,13 +590,12 @@ function Overview() {
     let gone = false
     setError('')
     setData(null)
-    fetch(`${API}/overview?from=${range.from}&to=${range.to}`, { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await errorOf(res, 'This could not be loaded.'))
-        const body = await res.json()
-        if (!gone) setData(body)
+    callApi<OverviewData>(`${API}/overview?from=${range.from}&to=${range.to}`)
+      .then((res) => {
+        if (!res.ok) throw new Error(errorText(res.body, 'This could not be loaded.'))
+        if (!gone) setData(res.body)
       })
-      .catch((e) => !gone && setError(e instanceof Error ? e.message : 'This could not be loaded.'))
+      .catch((e) => !gone && setError(messageOf(e, 'This could not be loaded.')))
     return () => {
       gone = true
     }

@@ -42,6 +42,9 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
   Tracker's Authorizations page links here. Upload the PDFs the insurance
   issues and see, per child, day and CPT code, what was paid, denied or corrected
   next to the timesheets.
+  - If an answer cannot be read (the office internet filter has replaced this
+    app's answers with its own page before), the page says what it received
+    instead of "check the internet connection" (`components/invoices/remittanceApi.ts`).
   - Reads **Medicaid (eMedNY) remittance statements** and **MVP "Claim Details"
     pages** (provider portal, printed to PDF, one claim each). Scanned paper is
     refused. A file is also refused if any line cannot be read or the lines do
