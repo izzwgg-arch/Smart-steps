@@ -309,6 +309,12 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-14 (later)**: "Date differs" pairing of a payment under a nearby
+  date with its unpaid timesheet (`3ba3c70`), user-approved, no schema or
+  package change. Backup: `/root/deploy-backups/20261214_193533_datediffers/`.
+  The old process served requests while `npm run build` rewrote `.next`, which
+  logged a few `MODULE_NOT_FOUND` (forgot-password, `_error`) before the
+  restart; harmless, nothing after it.
 - **2026-12-14**: "Download report" (Excel: what was not paid) on Insurance
   payments -> Paid and not paid (`b6ca708`), user-approved, no schema or
   package change. Backup: `/root/deploy-backups/20261214_190017_notpaidreport/`.
