@@ -69,6 +69,18 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     line with the insurance's reason) and a **Paid, check timesheet** sheet
     (paid with no timesheet, or paid more). The view and the report share
     `loadOverview()`, so they always agree.
+  - **Date differs** (2026-12-14): a payment entered under a different date than
+    its timesheet shows twice, as "paid more" / "paid, no timesheet" on one day
+    and "not paid" on another. `pairDateShifts()` in `compare.ts` pairs them
+    when the extra paid units EXACTLY equal the units still unpaid on a day with
+    the same code, at most `MAX_DATE_GAP_DAYS` (3) apart, nearest first. Both
+    days then read "Date differs" with the other date, count as paid in the
+    report, and land on its "Paid, check timesheet" sheet. Denied days are never
+    paired. Not 7 days: children usually have the same hours on the same weekday,
+    so a match exactly a week away is as likely chance (the first real statement
+    had one). Upload review, saved files, the overview and the report all look
+    3 days past their dates so a pair across the edge is found. Nothing is
+    changed anywhere: someone corrects the timesheet or asks the insurance.
   - "No timesheet for this day" on a BCBA code (97151 / 97155 / 97156) means no
     BCBA timesheet was entered for that child on that day. BCBA timesheets ARE
     compared (BCBA lines by their per-line type, 97155 also from the

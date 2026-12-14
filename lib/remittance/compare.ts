@@ -59,7 +59,15 @@ export function timesheetUnitsByDay(rows: TimesheetRow[]): Map<string, number> {
   return out
 }
 
-export type DayStatus = 'match' | 'not_paid' | 'denied' | 'paid_less' | 'paid_more' | 'no_timesheet'
+export type DayStatus =
+  | 'match'
+  | 'not_paid'
+  | 'denied'
+  | 'paid_less'
+  | 'paid_more'
+  | 'no_timesheet'
+  /** Paid on one date, timesheet on a nearby one: see `pairedDay`. */
+  | 'date_differs'
 
 export interface DayResult {
   day: string
@@ -70,6 +78,11 @@ export interface DayResult {
   status: DayStatus
   /** What the insurance printed next to a denied line, when the day ended unpaid. */
   deniedReason: string | null
+  /**
+   * With status 'date_differs': the other day of the pair. On the paid side it
+   * is the timesheet's date; on the timesheet side, the date it was paid under.
+   */
+  pairedDay?: string | null
 }
 
 export interface DayPaid {
@@ -108,6 +121,61 @@ export function netPaidByDay(lines: PaidLine[]): DayPaid[] {
   }))
 }
 
+/** Timesheet units the insurance has not paid for on that day. */
+export function unpaidUnits(d: DayResult): number {
+  if (d.status === 'date_differs') return 0
+  return Math.max(0, round2(d.timesheetUnits - d.paidUnits))
+}
+
+/**
+ * How far apart a payment's date and its timesheet's date may be, in days.
+ * Not a week: a child usually has the same hours on the same weekday every
+ * week, so a match exactly 7 days away is as likely to be chance (seen on the
+ * first real statement, 2026-12-14).
+ */
+export const MAX_DATE_GAP_DAYS = 3
+
+const dayNumber = (day: string) => Math.round(Date.parse(`${day}T12:00:00Z`) / 86_400_000)
+
+/**
+ * A session paid under the wrong date shows twice: "paid more" (or "paid, no
+ * timesheet") on one day and "not paid" on a nearby one. Pairs those days when
+ * the extra paid units are EXACTLY the units still unpaid on a day with the same
+ * code, at most MAX_DATE_GAP_DAYS apart (nearest first, then the earlier day), and
+ * marks both 'date_differs'. Denied days are never paired: the insurance
+ * refused that date. It only points this out; nothing is changed anywhere.
+ */
+export function pairDateShifts(days: DayResult[]): DayResult[] {
+  const out = days.map((d) => ({ ...d }))
+  const extras = out
+    .filter((d) => (d.status === 'paid_more' || d.status === 'no_timesheet') && d.paidUnits > d.timesheetUnits)
+    .sort((a, b) => a.day.localeCompare(b.day))
+  const used = new Set<DayResult>()
+  for (const extra of extras) {
+    const units = round2(extra.paidUnits - extra.timesheetUnits)
+    const at = dayNumber(extra.day)
+    const match = out
+      .filter(
+        (d) =>
+          !used.has(d) &&
+          d.code === extra.code &&
+          (d.status === 'not_paid' || d.status === 'paid_less') &&
+          round2(d.timesheetUnits - d.paidUnits) === units &&
+          Math.abs(dayNumber(d.day) - at) <= MAX_DATE_GAP_DAYS
+      )
+      .sort(
+        (a, b) => Math.abs(dayNumber(a.day) - at) - Math.abs(dayNumber(b.day) - at) || a.day.localeCompare(b.day)
+      )[0]
+    if (!match) continue
+    used.add(match)
+    extra.status = 'date_differs'
+    extra.pairedDay = match.day
+    match.status = 'date_differs'
+    match.pairedDay = extra.day
+  }
+  return out
+}
+
 export function dayStatus(paid: number, timesheet: number, denied: boolean): DayStatus {
   if (paid === 0) return denied ? 'denied' : 'not_paid'
   if (timesheet === 0) return 'no_timesheet'
@@ -115,9 +183,13 @@ export function dayStatus(paid: number, timesheet: number, denied: boolean): Day
   return paid < timesheet ? 'paid_less' : 'paid_more'
 }
 
+const sorted = (results: Map<string, DayResult>) =>
+  Array.from(results.values()).sort((a, b) => a.day.localeCompare(b.day) || a.code.localeCompare(b.code))
+
 /**
  * One child's days. With `withUnpaid`, timesheet days that no line covers are
- * listed too, as not paid.
+ * listed too, as not paid, and a payment made under a nearby date is paired with
+ * its timesheet (`pairDateShifts`).
  */
 export function compareChild(
   clientId: string,
@@ -150,23 +222,22 @@ export function compareChild(
       deniedReason: status === 'denied' ? p.deniedReason : null,
     })
   })
-  if (withUnpaid) {
-    timesheet.forEach((units, full) => {
-      const [c, day, code] = full.split('|')
-      const key = `${day}|${code}`
-      if (c !== clientId || units === 0 || results.has(key)) return
-      results.set(key, {
-        day,
-        code,
-        paidUnits: 0,
-        paidAmount: 0,
-        timesheetUnits: units,
-        status: 'not_paid',
-        deniedReason: null,
-      })
+  if (!withUnpaid) return sorted(results)
+  timesheet.forEach((units, full) => {
+    const [c, day, code] = full.split('|')
+    const key = `${day}|${code}`
+    if (c !== clientId || units === 0 || results.has(key)) return
+    results.set(key, {
+      day,
+      code,
+      paidUnits: 0,
+      paidAmount: 0,
+      timesheetUnits: units,
+      status: 'not_paid',
+      deniedReason: null,
     })
-  }
-  return Array.from(results.values()).sort((a, b) => a.day.localeCompare(b.day) || a.code.localeCompare(b.code))
+  })
+  return pairDateShifts(sorted(results))
 }
 
 /**

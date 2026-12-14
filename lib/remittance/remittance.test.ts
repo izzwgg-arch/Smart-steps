@@ -156,6 +156,8 @@ test('each day gets the right status', () => {
   const statuses = (all: boolean) => compareChild('c1', paid, units, all).map((d) => d.status)
   const onFile = ['match', 'paid_less', 'paid_more', 'no_timesheet', 'denied', 'match']
   assert.deepEqual(statuses(false), onFile)
+  // The 21st (paid, no timesheet) and the 25th (timesheet, not paid) hold the
+  // same hours, but four days apart is too far to call them one session.
   assert.deepEqual(statuses(true), [...onFile, 'not_paid'])
 })
 
@@ -220,4 +222,68 @@ test('report: an empty period says so instead of showing a bare header', async (
   const [, notPaid, check] = buildUnpaidReport([], '2026-09-01', '2026-09-30')
   assert.equal(notPaid.rows[1][0], 'Everything on the timesheets in these dates was paid.')
   assert.equal(check.rows[1][0], 'Every paid day has a matching timesheet.')
+})
+
+test('date shift: a payment under a nearby date pairs with the unpaid timesheet of the same hours', async () => {
+  const { pairDateShifts, unpaidUnits } = await import('./compare')
+  const d = (day: string, code: string, ts: number, paid: number, status: any) =>
+    ({ day, code, timesheetUnits: ts, paidUnits: paid, paidAmount: paid * 10, status, deniedReason: null }) as any
+  const out = pairDateShifts([
+    d('2026-09-01', '97153', 16, 0, 'not_paid'),
+    d('2026-09-03', '97153', 0, 16, 'no_timesheet'),
+    d('2026-09-10', '97155', 4, 0, 'not_paid'),
+    d('2026-09-12', '97155', 4, 8, 'paid_more'),
+  ])
+  assert.deepEqual(
+    out.map((x) => [x.day, x.status, x.pairedDay]),
+    [
+      ['2026-09-01', 'date_differs', '2026-09-03'],
+      ['2026-09-03', 'date_differs', '2026-09-01'],
+      ['2026-09-10', 'date_differs', '2026-09-12'],
+      ['2026-09-12', 'date_differs', '2026-09-10'],
+    ]
+  )
+  assert.equal(out.reduce((n, x) => n + unpaidUnits(x), 0), 0)
+})
+
+test('date shift: never pairs different hours, a different code, a denied day, or days too far apart', async () => {
+  const { pairDateShifts } = await import('./compare')
+  const d = (day: string, code: string, ts: number, paid: number, status: any) =>
+    ({ day, code, timesheetUnits: ts, paidUnits: paid, paidAmount: 0, status, deniedReason: null }) as any
+  const out = pairDateShifts([
+    d('2026-09-01', '97153', 12, 0, 'not_paid'), // different hours
+    d('2026-09-02', '97155', 16, 0, 'not_paid'), // different code
+    d('2026-09-03', '97153', 16, 0, 'denied'), // insurance refused that date
+    d('2026-09-12', '97153', 16, 0, 'not_paid'), // a week away: same weekday, likely chance
+    d('2026-09-05', '97153', 0, 16, 'no_timesheet'),
+  ])
+  assert.ok(out.every((x) => x.status !== 'date_differs'))
+})
+
+test('date shift: the nearest day wins, and each unpaid day pairs once', async () => {
+  const { pairDateShifts } = await import('./compare')
+  const d = (day: string, ts: number, paid: number, status: any) =>
+    ({ day, code: '97153', timesheetUnits: ts, paidUnits: paid, paidAmount: 0, status, deniedReason: null }) as any
+  const out = pairDateShifts([
+    d('2026-09-03', 16, 0, 'not_paid'),
+    d('2026-09-04', 16, 0, 'not_paid'),
+    d('2026-09-05', 0, 16, 'no_timesheet'),
+    d('2026-09-06', 0, 16, 'no_timesheet'),
+  ])
+  const pair = Object.fromEntries(out.map((x) => [x.day, x.pairedDay ?? null]))
+  assert.equal(pair['2026-09-05'], '2026-09-04')
+  assert.equal(pair['2026-09-06'], '2026-09-03')
+})
+
+test('compareChild pairs across the timesheet map; the report counts the pair as paid, not as not paid', async () => {
+  const { compareChild } = await import('./compare')
+  const { buildUnpaidReport } = await import('./report')
+  const ts = new Map([['c1|2026-09-01|97153', 16]])
+  const days = compareChild('c1', [{ memberId: 'M', day: '2026-09-02', code: '97153', units: 16, amount: 300, deniedReason: null }], ts, true)
+  assert.deepEqual(days.map((x) => [x.day, x.status]), [['2026-09-01', 'date_differs'], ['2026-09-02', 'date_differs']])
+  const [summary, notPaid, check] = buildUnpaidReport([{ clientId: 'c1', name: 'Sample Child', days }], '2026-09-01', '2026-09-30')
+  assert.equal(notPaid.rows[1][0], 'Everything on the timesheets in these dates was paid.')
+  assert.equal(check.rows.length, 3)
+  assert.match(String(check.rows[1][9]), /probably paid under 09\/02\/2026/)
+  assert.equal(summary.rows[summary.rows.length - 1][5], 0) // hours not paid
 })

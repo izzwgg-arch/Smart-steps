@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { formatCurrency } from '@/lib/utils'
-import { CODE_LABELS, type DayResult, type DayStatus } from '@/lib/remittance/compare'
+import { CODE_LABELS, unpaidUnits, type DayResult, type DayStatus } from '@/lib/remittance/compare'
 import { callApi, errorText, NO_ANSWER, readReply } from './remittanceApi'
 
 // globals.css forces one dark text colour on everything inside `bg-white`, and white
@@ -80,6 +80,7 @@ const STATUS: Record<DayStatus, { label: string; className: string }> = {
   paid_less: { label: 'Paid less than timesheet', className: 'bg-amber-100 text-amber-800' },
   paid_more: { label: 'Paid more than timesheet', className: 'bg-amber-100 text-amber-800' },
   no_timesheet: { label: 'No timesheet for this day', className: 'bg-amber-100 text-amber-800' },
+  date_differs: { label: 'Date differs', className: 'bg-blue-100 text-blue-800' },
 }
 
 const payerName = (p: string) => (p === 'MVP' ? 'MVP' : 'Medicaid')
@@ -572,6 +573,13 @@ function Differences({ days }: { days: DayResult[] }) {
                   {STATUS[d.status].label}
                 </span>
                 {d.deniedReason && <span className="ml-2 text-xs text-gray-500">Reason: {d.deniedReason}</span>}
+                {d.status === 'date_differs' && d.pairedDay && (
+                  <span className="ml-2 text-xs text-gray-600">
+                    {d.paidUnits > d.timesheetUnits
+                      ? `Probably the timesheet on ${showDay(d.pairedDay)}`
+                      : `Probably paid under ${showDay(d.pairedDay)}`}
+                  </span>
+                )}
               </td>
             </tr>
           ))}
@@ -656,7 +664,8 @@ function Overview() {
         ))}
         <div className="text-sm text-gray-500 max-w-xl">
           &quot;Not paid&quot; means no uploaded file shows a payment for those hours. If a file is missing here, its days show
-          as not paid.
+          as not paid. &quot;Date differs&quot; means a payment is on a date up to 3 days away from a timesheet with
+          exactly those hours: probably the same session, with a date entered differently.
         </div>
         <button
           onClick={download}
@@ -702,7 +711,7 @@ function Overview() {
                     {codes.map((code, i) => {
                       const days = child.days.filter((d) => d.code === code)
                       const sum = (f: (d: DayResult) => number) => days.reduce((n, d) => n + f(d), 0)
-                      const unpaid = sum((d) => Math.max(0, d.timesheetUnits - d.paidUnits))
+                      const unpaid = sum(unpaidUnits)
                       return (
                         <tr key={code} className={i === 0 ? 'border-t border-gray-200' : ''}>
                           <td className="px-4 py-2 font-medium whitespace-nowrap">

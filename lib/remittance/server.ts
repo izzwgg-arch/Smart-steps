@@ -5,6 +5,7 @@ import { getUserPermissions } from '@/lib/permissions'
 import { prisma } from '@/lib/prisma'
 import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normalizeServiceType'
 import {
+  MAX_DATE_GAP_DAYS,
   compareChild,
   netPaidByDay,
   suggestClient,
@@ -58,6 +59,12 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
 })
+
+function shiftDay(day: string, by: number): string {
+  const d = new Date(`${day}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + by)
+  return d.toISOString().slice(0, 10)
+}
 
 export async function loadTimesheetRows(from: string, to: string, clientIds?: string[]): Promise<TimesheetRow[]> {
   // Entry dates are clinic-midnight instants: read a day extra on each side,
@@ -148,16 +155,20 @@ export async function reviewStatement(
   })
   if (serviceDays.length === 0) return { children: [], clients }
 
+  // A few days either side, so a payment made under a nearby date can be paired
+  // with its timesheet (see pairDateShifts). Only the statement's own days show.
+  const from = shiftDay(serviceDays[0], -MAX_DATE_GAP_DAYS)
+  const to = shiftDay(serviceDays[serviceDays.length - 1], MAX_DATE_GAP_DAYS)
   const [links, otherLines, rows] = await Promise.all([
     prisma.remittanceMember.findMany({ where: { memberId: { in: memberIds } } }),
     prisma.remittanceLine.findMany({
       where: {
         memberId: { in: memberIds },
-        serviceDate: { in: Array.from(new Set(serviceDays)) },
+        serviceDate: { gte: from, lte: to },
         statement: { documentNo: { not: statement.documentNo } },
       },
     }),
-    loadTimesheetRows(serviceDays[0], serviceDays[serviceDays.length - 1]),
+    loadTimesheetRows(from, to),
   ])
   const timesheet = timesheetUnitsByDay(rows)
   const linkOf = new Map(links.map((l) => [l.memberId, l.clientId]))
@@ -166,9 +177,8 @@ export async function reviewStatement(
     const own = statement.lines.filter((l) => l.memberId === memberId)
     const ownDays = netPaidByDay(own)
     const onStatement = new Set(ownDays.map((d) => `${d.day}|${d.code}`))
-    const net = netPaidByDay([...otherLines.filter((l) => l.memberId === memberId).map(toPaidLine), ...own]).filter((d) =>
-      onStatement.has(`${d.day}|${d.code}`)
-    )
+    const netAll = netPaidByDay([...otherLines.filter((l) => l.memberId === memberId).map(toPaidLine), ...own])
+    const net = netAll.filter((d) => onStatement.has(`${d.day}|${d.code}`))
 
     let clientId: string | null = null
     let link: ReviewChild['link'] = 'none'
@@ -185,7 +195,9 @@ export async function reviewStatement(
     }
 
     const counted = own.filter((l) => l.status !== 'DENY' && l.status !== 'PEND')
-    const days = clientId ? compareChild(clientId, net, timesheet, false) : compareChild('', net, new Map(), false)
+    const days = clientId
+      ? compareChild(clientId, netAll, timesheet, true).filter((d) => onStatement.has(`${d.day}|${d.code}`))
+      : compareChild('', net, new Map(), false)
     return {
       memberId,
       memberName: own[0].memberName,
@@ -213,11 +225,14 @@ export async function loadOverview(from: string, to: string): Promise<OverviewCh
     include: { client: { select: { id: true, name: true } } },
   })
   const clients = new Map(members.map((m) => [m.client!.id, m.client!.name]))
+  // A few days either side so a pair across the edge of the range is still found.
+  const wideFrom = shiftDay(from, -MAX_DATE_GAP_DAYS)
+  const wideTo = shiftDay(to, MAX_DATE_GAP_DAYS)
   const [lines, rows] = await Promise.all([
     prisma.remittanceLine.findMany({
-      where: { memberId: { in: members.map((m) => m.memberId) }, serviceDate: { gte: from, lte: to } },
+      where: { memberId: { in: members.map((m) => m.memberId) }, serviceDate: { gte: wideFrom, lte: wideTo } },
     }),
-    loadTimesheetRows(from, to, Array.from(clients.keys())),
+    loadTimesheetRows(wideFrom, wideTo, Array.from(clients.keys())),
   ])
   const paidDays = netPaidByDay(lines.map(toPaidLine))
   const timesheet = timesheetUnitsByDay(rows)
@@ -229,7 +244,7 @@ export async function loadOverview(from: string, to: string): Promise<OverviewCh
       paidDays.filter((d) => ids.has(d.memberId)),
       timesheet,
       true
-    )
+    ).filter((d) => d.day >= from && d.day <= to)
     return { clientId, name, days }
   }).sort((a, b) => a.name.localeCompare(b.name))
 }

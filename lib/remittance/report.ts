@@ -6,9 +6,10 @@
  *  - Summary: per child and service, timesheet hours, paid hours, hours not paid.
  *  - Not paid: every day where the timesheets show more than was paid
  *    (nothing on file, denied, or paid less), and every denied line.
- *  - Paid, check timesheet: days paid with no timesheet, or paid more than it.
+ *  - Paid, check timesheet: days paid with no timesheet, or paid more than it,
+ *    and both days of a payment made under a nearby date ("Date differs").
  */
-import { CODE_LABELS, type DayResult, type DayStatus } from './compare'
+import { CODE_LABELS, unpaidUnits, type DayResult, type DayStatus } from './compare'
 
 export interface OverviewChild {
   clientId: string
@@ -26,6 +27,15 @@ const WHAT_HAPPENED: Record<DayStatus, string> = {
   paid_less: 'Paid less than timesheet',
   paid_more: 'Paid more than timesheet',
   no_timesheet: 'Paid, but no timesheet for this day',
+  date_differs: 'Date differs',
+}
+
+/** For a paired day: which date the other half is on. */
+function whatHappened(d: DayResult): string {
+  if (d.status !== 'date_differs' || !d.pairedDay) return WHAT_HAPPENED[d.status]
+  return d.paidUnits > d.timesheetUnits
+    ? `Paid on this date, but the timesheet is on ${usDay(d.pairedDay)} (probably the same session)`
+    : `Timesheet on this date was probably paid under ${usDay(d.pairedDay)}`
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -33,15 +43,12 @@ const hrs = (units: number) => r2(units / 4)
 const usDay = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`
 const serviceName = (code: string) => CODE_LABELS[code] ?? code
 
-/** Timesheet units the insurance has not paid for on that day. */
-export const unpaidUnits = (d: DayResult) => Math.max(0, r2(d.timesheetUnits - d.paidUnits))
-
 export function isNotPaid(d: DayResult): boolean {
-  return d.status === 'denied' || unpaidUnits(d) > 0
+  return d.status !== 'date_differs' && (d.status === 'denied' || unpaidUnits(d) > 0)
 }
 
 export function isCheckTimesheet(d: DayResult): boolean {
-  return d.status === 'no_timesheet' || d.status === 'paid_more'
+  return d.status === 'no_timesheet' || d.status === 'paid_more' || d.status === 'date_differs'
 }
 
 export function buildUnpaidReport(children: OverviewChild[], from: string, to: string): Sheet[] {
@@ -109,9 +116,9 @@ export function buildUnpaidReport(children: OverviewChild[], from: string, to: s
       ]
       if (isNotPaid(d)) {
         const u = unpaidUnits(d)
-        notPaid.push([...base, hrs(u), u, d.paidAmount, WHAT_HAPPENED[d.status], d.deniedReason ?? ''])
+        notPaid.push([...base, hrs(u), u, d.paidAmount, whatHappened(d), d.deniedReason ?? ''])
       } else if (isCheckTimesheet(d)) {
-        check.push([...base, d.paidAmount, WHAT_HAPPENED[d.status]])
+        check.push([...base, d.paidAmount, whatHappened(d)])
       }
     }
   }
