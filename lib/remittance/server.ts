@@ -15,6 +15,7 @@ import {
 } from './compare'
 import { parseRemittance, type ParseResult } from './parse'
 import { isPdf, pdfTextLines } from './pdfText'
+import type { OverviewChild } from './report'
 
 export const MAX_STATEMENT_BYTES = 10 * 1024 * 1024
 
@@ -199,4 +200,36 @@ export async function reviewStatement(
   })
   children.sort((a, b) => a.memberName.localeCompare(b.memberName) || a.memberId.localeCompare(b.memberId))
   return { children, clients }
+}
+
+/**
+ * Timesheet units next to paid units for every child linked to an insurance ID,
+ * including timesheet days no uploaded file covers (not paid). Shared by the
+ * paid-vs-timesheets view and its downloadable report, so the two always agree.
+ */
+export async function loadOverview(from: string, to: string): Promise<OverviewChild[]> {
+  const members = await prisma.remittanceMember.findMany({
+    where: { clientId: { not: null }, client: { deletedAt: null } },
+    include: { client: { select: { id: true, name: true } } },
+  })
+  const clients = new Map(members.map((m) => [m.client!.id, m.client!.name]))
+  const [lines, rows] = await Promise.all([
+    prisma.remittanceLine.findMany({
+      where: { memberId: { in: members.map((m) => m.memberId) }, serviceDate: { gte: from, lte: to } },
+    }),
+    loadTimesheetRows(from, to, Array.from(clients.keys())),
+  ])
+  const paidDays = netPaidByDay(lines.map(toPaidLine))
+  const timesheet = timesheetUnitsByDay(rows)
+
+  return Array.from(clients, ([clientId, name]) => {
+    const ids = new Set(members.filter((m) => m.clientId === clientId).map((m) => m.memberId))
+    const days = compareChild(
+      clientId,
+      paidDays.filter((d) => ids.has(d.memberId)),
+      timesheet,
+      true
+    )
+    return { clientId, name, days }
+  }).sort((a, b) => a.name.localeCompare(b.name))
 }

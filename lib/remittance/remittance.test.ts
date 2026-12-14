@@ -177,3 +177,47 @@ test('two children with one last name are told apart by their days', () => {
   assert.equal(suggestClient('OTHER', paid, new Map(), clients)?.clientId, 'c3')
   assert.equal(suggestClient('ANNA SAMPLE', paid, new Map(), clients)?.clientId, 'c1')
 })
+
+test('report: not-paid days, denied lines, and paid days with no timesheet go to the right sheets', async () => {
+  const { buildUnpaidReport } = await import('./report')
+  const day = (d: string, code: string, ts: number, paid: number, status: any, deniedReason: string | null = null) => ({
+    day: d, code, timesheetUnits: ts, paidUnits: paid, paidAmount: paid * 10, status, deniedReason,
+  })
+  const sheets = buildUnpaidReport(
+    [
+      {
+        clientId: 'c1',
+        name: 'Sample Child',
+        days: [
+          day('2026-09-01', '97153', 16, 16, 'match'),
+          day('2026-09-02', '97153', 16, 0, 'not_paid'),
+          day('2026-09-03', '97155', 4, 2, 'paid_less'),
+          day('2026-09-04', '97156', 4, 0, 'denied', 'Duplicate claim'),
+          day('2026-09-05', '97151', 0, 8, 'no_timesheet'),
+        ],
+      },
+    ],
+    '2026-09-01',
+    '2026-09-30'
+  )
+  const [summary, notPaid, check] = sheets
+  assert.deepEqual(sheets.map((s) => s.name), ['Summary', 'Not paid', 'Paid, check timesheet'])
+  assert.deepEqual(
+    notPaid.rows.slice(1).map((r) => [r[1], r[3], r[8], r[11], r[12]]),
+    [
+      ['09/02/2026', '97153', 4, 'No payment on file', ''],
+      ['09/03/2026', '97155', 0.5, 'Paid less than timesheet', ''],
+      ['09/04/2026', '97156', 1, 'Denied', 'Duplicate claim'],
+    ]
+  )
+  assert.deepEqual(check.rows.slice(1).map((r) => [r[1], r[3], r[9]]), [['09/05/2026', '97151', 'Paid, but no timesheet for this day']])
+  const total = summary.rows[summary.rows.length - 1]
+  assert.deepEqual(total.slice(3, 6), [10, 6.5, 5.5]) // hours: timesheet, paid, not paid
+})
+
+test('report: an empty period says so instead of showing a bare header', async () => {
+  const { buildUnpaidReport } = await import('./report')
+  const [, notPaid, check] = buildUnpaidReport([], '2026-09-01', '2026-09-30')
+  assert.equal(notPaid.rows[1][0], 'Everything on the timesheets in these dates was paid.')
+  assert.equal(check.rows[1][0], 'Every paid day has a matching timesheet.')
+})

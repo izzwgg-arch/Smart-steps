@@ -62,6 +62,19 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     therapist but paid once, so it is compared once (97155).
   - **Invoices are not touched**: no payment rows, no status changes.
   - "Paid and not paid" tab: any date range, timesheets vs. paid per child.
+    **Download report** there gives an Excel file for the same dates
+    (`GET /api/insurance-payments/overview/report`, built by
+    `lib/remittance/report.ts`): a Summary per child and code, a **Not paid**
+    sheet (every day the timesheets show more than was paid, plus every denied
+    line with the insurance's reason) and a **Paid, check timesheet** sheet
+    (paid with no timesheet, or paid more). The view and the report share
+    `loadOverview()`, so they always agree.
+  - "No timesheet for this day" on a BCBA code (97151 / 97155 / 97156) means no
+    BCBA timesheet was entered for that child on that day. BCBA timesheets ARE
+    compared (BCBA lines by their per-line type, 97155 also from the
+    therapist's "SV" line when the BCBA has none). Checked 2026-12-14: every
+    BCBA-code line in the MVP files for Sep-Nov 2026 found its timesheet; the
+    misses were in December 2025, when few BCBA timesheets were entered here.
   - Code in `lib/remittance/`; tests: `npm run test:remittance` (made-up data;
     never commit a real statement, this repo is public).
   - The feed above also returns `paidDays` (`{c, d, code, u, a}`: client, day,

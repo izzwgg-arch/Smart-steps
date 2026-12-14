@@ -1,11 +1,21 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, Trash2, Upload, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Loader2,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
 import toast from 'react-hot-toast'
 import { formatCurrency } from '@/lib/utils'
 import { CODE_LABELS, type DayResult, type DayStatus } from '@/lib/remittance/compare'
-import { callApi, errorText, NO_ANSWER } from './remittanceApi'
+import { callApi, errorText, NO_ANSWER, readReply } from './remittanceApi'
 
 // globals.css forces one dark text colour on everything inside `bg-white`, and white
 // on every heading. Cards here use bg-[#fff] and plain divs so that red, amber and
@@ -585,6 +595,35 @@ function Overview() {
   const [data, setData] = useState<OverviewData | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const [downloading, setDownloading] = useState(false)
+
+  const download = async () => {
+    setDownloading(true)
+    try {
+      let res: Response
+      try {
+        res = await fetch(`${API}/overview/report?from=${range.from}&to=${range.to}`, { cache: 'no-store' })
+      } catch {
+        throw new Error(NO_ANSWER)
+      }
+      if (!res.ok || !(res.headers.get('content-type') ?? '').includes('spreadsheet')) {
+        const answer = await readReply<{ error?: string }>(res)
+        throw new Error(errorText(answer.body, 'The report could not be made.'))
+      }
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `insurance-not-paid-${range.from}-to-${range.to}.xlsx`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      toast.error(messageOf(e, 'The report could not be made.'))
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   useEffect(() => {
     let gone = false
@@ -619,6 +658,14 @@ function Overview() {
           &quot;Not paid&quot; means no uploaded file shows a payment for those hours. If a file is missing here, its days show
           as not paid.
         </div>
+        <button
+          onClick={download}
+          disabled={downloading}
+          className="ml-auto px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 disabled:opacity-60 flex items-center text-sm"
+        >
+          {downloading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
+          Download report
+        </button>
       </div>
       {error ? (
         <div className="p-6 text-sm text-red-700">{error}</div>
