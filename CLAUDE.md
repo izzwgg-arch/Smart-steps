@@ -309,6 +309,9 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-14**: "Download report" (Excel: what was not paid) on Insurance
+  payments -> Paid and not paid (`b6ca708`), user-approved, no schema or
+  package change. Backup: `/root/deploy-backups/20261214_190017_notpaidreport/`.
 - **2026-12-10 (late)**: insurance-payments page shows what it actually received
   when an answer cannot be read (`6b506cd`), user-approved, routine. Backup:
   `/root/deploy-backups/20261210_223931_eoberror/`.
