@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Plus, Download, Search, Printer, Edit, Trash2, Send, Check, X, FileText, FileSpreadsheet, Undo2 } from 'lucide-react'
+import { Plus, Download, Search, Printer, Edit, Trash2, Send, Check, X, FileText, FileSpreadsheet, Undo2, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { handlePrintTimesheet } from '@/lib/utils/printTimesheet'
 import { formatDate } from '@/lib/utils'
@@ -12,6 +12,7 @@ import { exportToCSV, exportToExcel, formatTimesheetsForExport, formatTimesheetF
 import { RowActionsMenu } from '@/components/shared/RowActionsMenu'
 import { ConfirmDeleteModal } from '@/components/shared/ConfirmDeleteModal'
 import { formatInvoiceNumberForDisplay } from '@/lib/timesheet-ids'
+import { describeSvMismatch, type SvMismatchDetail } from '@/lib/supervisionMismatch'
 
 interface TimesheetListItem {
   id: string
@@ -29,6 +30,7 @@ interface TimesheetListItem {
   bcba: { name: string }
   supervisingBcba?: { name: string } | null
   totalMinutes: number
+  svMismatches?: SvMismatchDetail[]
 }
 
 interface TimesheetDetail extends Omit<TimesheetListItem, 'entries'> {
@@ -264,24 +266,38 @@ export function BCBATimesheetsList({ isArchive = false }: { isArchive?: boolean 
 
   // Submit button removed - replaced with Approve/Reject workflow
 
-  const handleApprove = async (id: string) => {
+  const handleApprove = async (id: string, confirmSvMismatch = false) => {
     try {
       const url = `/api/timesheets/${id}/approve`
-      console.log('[APPROVE BCBA] Request:', { url, method: 'POST' })
-      
-      const res = await fetch(url, { method: 'POST' })
+      console.log('[APPROVE BCBA] Request:', { url, method: 'POST', confirmSvMismatch })
+
+      const res = await fetch(
+        url,
+        confirmSvMismatch
+          ? {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ confirmSvMismatch: true }),
+            }
+          : { method: 'POST' }
+      )
       const data = await res.json()
-      
+
       console.log('[APPROVE BCBA] Response:', {
         status: res.status,
         statusText: res.statusText,
         ok: res.ok,
         data,
       })
-      
+
       if (res.ok && data.ok !== false) {
         toast.success('Timesheet approved and queued for email')
         fetchTimesheets()
+      } else if (data.code === 'SV_MISMATCH') {
+        const proceed = confirm(`${data.message}\n\nApprove anyway?`)
+        if (proceed) {
+          await handleApprove(id, true)
+        }
       } else {
         const errorMsg = data.message || data.error || `Failed to approve timesheet (${res.status})`
         console.error('[APPROVE BCBA] Error:', { status: res.status, code: data.code, message: data.message, details: data.details })
@@ -888,13 +904,24 @@ export function BCBATimesheetsList({ isArchive = false }: { isArchive?: boolean 
                   {calculateTotalHours(timesheet)}H
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">
-                  <span
-                    className={`px-2 py-1 text-xs font-semibold rounded-full ${getStatusColor(
-                      timesheet.status
-                    )}`}
-                  >
-                    {timesheet.status}
-                  </span>
+                  <div className="flex flex-col items-start gap-1">
+                    <span
+                      className={`px-2 py-1 text-xs font-semibold rounded-full ${getStatusColor(
+                        timesheet.status
+                      )}`}
+                    >
+                      {timesheet.status}
+                    </span>
+                    {timesheet.svMismatches && timesheet.svMismatches.length > 0 && (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 cursor-help"
+                        title={timesheet.svMismatches.map(describeSvMismatch).join('\n')}
+                      >
+                        <AlertTriangle className="h-3 w-3" />
+                        SV mismatch
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs text-gray-500">
                   <div className="flex flex-col gap-1">

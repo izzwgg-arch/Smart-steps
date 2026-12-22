@@ -10,6 +10,7 @@ import { getTimesheetVisibilityScope } from '@/lib/permissions'
 import { startPerfLog } from '@/lib/api-performance'
 import { generateTimesheetNumber } from '@/lib/timesheet-ids'
 import { createAuditLog } from '@/lib/audit'
+import { getSupervisionMismatches } from '@/lib/server/supervisionMismatch'
 
 export async function GET(request: NextRequest) {
   const perf = startPerfLog('GET /api/timesheets')
@@ -205,9 +206,20 @@ export async function GET(request: NextRequest) {
       return acc
     }, {})
 
+    // Supervision must appear with the same times on the therapist's timesheet
+    // (SV entry) and the BCBA's supervision timesheet. A failure here must
+    // never break the list itself.
+    let svMismatchesById: Record<string, Awaited<ReturnType<typeof getSupervisionMismatches>>[string]> = {}
+    try {
+      svMismatchesById = await getSupervisionMismatches(timesheetIds)
+    } catch (err) {
+      console.error('[TIMESHEETS] Failed to compute SV mismatches:', err)
+    }
+
     const timesheetsWithTotals = timesheets.map((ts) => ({
       ...ts,
       totalMinutes: totalsById[ts.id] || 0,
+      svMismatches: svMismatchesById[ts.id] || [],
     }))
 
     // Hours grouped by BCBA across the WHOLE filtered set, not just this page, so the

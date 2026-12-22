@@ -108,6 +108,14 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     (`lib/utils/zip.ts`, no dependency), so big selections never hit nginx's 120 s
     proxy timeout. Timesheets that fail (e.g. no entries) are skipped and listed.
     Regular timesheets only; BCBA timesheets don't have it yet.
+  - **SV mismatch flag** (2026-12-22): a supervision hour must appear with the
+    same client, date and exact start/end times on both the therapist's
+    timesheet (an `SV` entry) and the BCBA's supervision timesheet. Anything
+    unmatched shows an amber "SV mismatch" badge on both lists (hover for the
+    days and times), and approving such a timesheet asks for confirmation first
+    (it warns, it does not block). Rejected and deleted timesheets count for
+    nothing. Logic in `lib/supervisionMismatch.ts` (pure, tested via
+    `npm run test:sv-mismatch`) + `lib/server/supervisionMismatch.ts`.
 - **Parent ABC notes**: Per-row behavior tracking (Antecedent / Behavior /
   Consequence on every line, not one behavior per sheet)
 - **Multiple services per day**: A BCBA can log Treatment Planning and Supervision on the

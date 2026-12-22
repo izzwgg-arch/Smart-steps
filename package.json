@@ -15,7 +15,8 @@
     "db:studio": "prisma studio",
     "create-admin": "tsx scripts/create-admin.ts",
     "test:payroll-report": "tsx --test lib/payroll/__tests__/employeeMonthlyReportBuilder.test.ts",
-    "test:remittance": "tsx --test lib/remittance/remittance.test.ts"
+    "test:remittance": "tsx --test lib/remittance/remittance.test.ts",
+    "test:sv-mismatch": "tsx --test lib/supervisionMismatch.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.7.1",
