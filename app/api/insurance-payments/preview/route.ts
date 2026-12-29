@@ -10,6 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     const form = await request.formData()
     const read = await readStatement(form.get('file'))
+    if (read.reading) return NextResponse.json({ reading: true }, { status: 202 })
     if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 })
 
     const { statement } = read
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
       statementDate: statement.statementDate,
       netPaid: statement.netPaid,
       lineCount: statement.lines.length,
+      scanned: read.scanned ?? false,
       savedId: existing?.id ?? null,
       ...review,
     })

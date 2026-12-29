@@ -5,8 +5,8 @@ const nextConfig = {
     domains: [],
   },
   experimental: {
-    // Reads uploaded Medicaid statements; breaks when bundled.
-    serverComponentsExternalPackages: ['pdfjs-dist'],
+    // Read uploaded Medicaid statements (the last two: scanned ones); break when bundled.
+    serverComponentsExternalPackages: ['pdfjs-dist', '@napi-rs/canvas', 'tesseract.js'],
   },
   // Explicitly expose server-side env vars to Edge Runtime (middleware).
   // Next.js 14 Edge Runtime does not read .env at runtime, so these must

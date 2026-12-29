@@ -1,4 +1,5 @@
 /** Database side of the insurance payments feature. */
+import { createHash } from 'node:crypto'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getUserPermissions } from '@/lib/permissions'
@@ -14,8 +15,10 @@ import {
   type PaidLine,
   type TimesheetRow,
 } from './compare'
-import { parseRemittance, type ParseResult } from './parse'
+import { isScan, parseRemittance, type ParseResult } from './parse'
 import { isPdf, pdfTextLines } from './pdfText'
+import { parseScan } from './scanParse'
+import { MAX_READINGS, openScan } from './scanText'
 import type { OverviewChild } from './report'
 
 export const MAX_STATEMENT_BYTES = 10 * 1024 * 1024
@@ -39,14 +42,86 @@ export async function remittanceUser(): Promise<RemittanceUser | null> {
 export const canRemoveStatement = (user: RemittanceUser, statement: { uploadedBy: string }) =>
   user.isAdmin || statement.uploadedBy === user.id
 
-export async function readStatement(file: unknown): Promise<ParseResult & { fileName: string }> {
+/**
+ * Reading a scan takes a minute, and the same file is sent again when a child is
+ * chosen and when it is saved, so what was read is remembered for a while (in
+ * memory only, by the file's exact content).
+ */
+interface ScanMemory {
+  read: Map<string, { at: number; result: Promise<ParseResult> }>
+  last: Promise<unknown>
+}
+// On globalThis, so that every route shares it.
+const scans = ((globalThis as { remittanceScans?: ScanMemory }).remittanceScans ??= {
+  read: new Map(),
+  last: Promise.resolve(),
+})
+const REMEMBER_MS = 60 * 60 * 1000
+/** Answer before the web server in front gives up on us (120 s); the browser then asks again. */
+const WAIT_MS = 50 * 1000
+/** A scan that is stuck must not keep the next one waiting for ever. */
+const GIVE_UP_MS = 8 * 60 * 1000
+
+function readScan(buf: Uint8Array): Promise<ParseResult> {
+  const now = Date.now()
+  scans.read.forEach((scan, key) => {
+    if (now - scan.at > REMEMBER_MS) scans.read.delete(key)
+  })
+  const key = createHash('sha256').update(buf).digest('hex')
+  const known = scans.read.get(key)
+  if (known) return known.result
+
+  // One at a time: each uses several processor cores.
+  const result = scans.last.then(async (): Promise<ParseResult> => {
+    const scan = await openScan(buf)
+    const read = async (): Promise<ParseResult> => {
+      await scan.readAgain()
+      for (let readings = 2; ; readings++) {
+        await scan.readAgain()
+        const parsed = parseScan(scan.pages)
+        if (parsed.ok) return { ok: true, statement: parsed.statement }
+        if (!parsed.retry || readings >= MAX_READINGS) return { ok: false, error: parsed.error }
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const giveUp = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Reading the scan took too long')), GIVE_UP_MS)
+    })
+    try {
+      return await Promise.race([read(), giveUp])
+    } finally {
+      clearTimeout(timer)
+      await scan.close()
+    }
+  })
+  scans.last = result.catch(() => undefined)
+  scans.read.set(key, { at: now, result })
+  // Something went wrong on our side: the next try starts over.
+  result.catch(() => scans.read.delete(key))
+  return result
+}
+
+export type StatementRead = ParseResult & {
+  fileName: string
+  scanned?: boolean
+  /** A scan that is still being read: send the same file again to get the rest. */
+  reading?: boolean
+}
+
+export async function readStatement(file: unknown): Promise<StatementRead> {
   if (!(file instanceof File)) return { ok: false, error: 'Choose a PDF file.', fileName: '' }
   const fileName = file.name.slice(0, 200)
   if (file.size > MAX_STATEMENT_BYTES) return { ok: false, error: 'This file is larger than 10 MB.', fileName }
   const buf = new Uint8Array(await file.arrayBuffer())
   if (!isPdf(buf)) return { ok: false, error: 'This file is not a PDF.', fileName }
   try {
-    return { ...parseRemittance(await pdfTextLines(buf)), fileName }
+    const lines = await pdfTextLines(buf)
+    if (isScan(lines)) {
+      const read = await Promise.race([readScan(buf), new Promise<null>((done) => setTimeout(done, WAIT_MS, null))])
+      if (read) return { ...read, fileName, scanned: true }
+      return { ok: false, error: 'This scan is still being read. Try again in a minute.', fileName, reading: true }
+    }
+    return { ...parseRemittance(lines), fileName }
   } catch (error) {
     console.error('[remittance] could not open PDF:', error instanceof Error ? error.message : error)
     return { ok: false, error: 'This PDF could not be opened.', fileName }

@@ -39,6 +39,8 @@ interface Review {
   statementDate: string
   netPaid: number
   lineCount: number
+  /** Read from pictures of the paper. */
+  scanned?: boolean
   savedId: string | null
   children: ReviewChild[]
   clients: { id: string; name: string; active: boolean }[]
@@ -183,7 +185,11 @@ function Files() {
     body.append('file', file)
     if (choices) body.append('links', JSON.stringify(linksFrom(choices)))
     try {
-      const res = await callApi<Review>(`${API}/preview`, { method: 'POST', body })
+      let res = await callApi<Review & { reading?: boolean }>(`${API}/preview`, { method: 'POST', body })
+      // A long scan answers "still reading": ask again until it is done.
+      while (res.ok && res.body.reading) {
+        res = await callApi<Review & { reading?: boolean }>(`${API}/preview`, { method: 'POST', body })
+      }
       if (!res.ok) {
         patch(key, { state: 'error', error: errorText(res.body, 'The file could not be read.') })
         return
@@ -272,7 +278,8 @@ function Files() {
             <div className="font-semibold text-gray-900 mb-1">Upload PDFs (you can pick several at once)</div>
             <div>
               <b>Medicaid:</b> the remittance statement downloaded from eMedNY. <b>MVP:</b> a claim&apos;s Claim Details page
-              from the provider portal, printed to PDF. Scanned paper cannot be read.
+              from the provider portal, printed to PDF. A scanned Medicaid statement works too, with every page of it in the scan;
+              reading one takes a minute or two.
             </div>
           </div>
           <input
@@ -314,6 +321,12 @@ function Files() {
                 <div>
                   <div className="font-medium">{p.file.name}</div>
                   {p.review && <Headline review={p.review} />}
+                  {p.review?.scanned && !p.review.savedId && (
+                    <div className="mt-1 text-sm text-blue-800">
+                      Read from a scan. The lines add up to the total printed on it, but compare the dates with the paper
+                      before saving.
+                    </div>
+                  )}
                   {p.review?.savedId && (
                     <div className="mt-1 text-sm text-amber-700">Already saved, so there is nothing to do.</div>
                   )}

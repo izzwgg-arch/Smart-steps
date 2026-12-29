@@ -15,11 +15,13 @@
     "db:studio": "prisma studio",
     "create-admin": "tsx scripts/create-admin.ts",
     "test:payroll-report": "tsx --test lib/payroll/__tests__/employeeMonthlyReportBuilder.test.ts",
-    "test:remittance": "tsx --test lib/remittance/remittance.test.ts",
+    "test:remittance": "tsx --test lib/remittance/remittance.test.ts lib/remittance/scan.test.ts",
     "test:sv-mismatch": "tsx --test lib/supervisionMismatch.test.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "0.1.100",
     "@prisma/client": "^5.7.1",
+    "@tesseract.js-data/eng": "1.0.0",
     "adm-zip": "^0.5.16",
     "axios": "^1.6.2",
     "bcryptjs": "^2.4.3",
@@ -42,6 +44,7 @@
     "react-signature-canvas": "^1.0.6",
     "recharts": "^2.10.3",
     "tailwind-merge": "^2.1.0",
+    "tesseract.js": "7.0.0",
     "xlsx": "^0.18.5",
     "zod": "^3.22.4"
   },

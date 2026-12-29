@@ -46,9 +46,18 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     app's answers with its own page before), the page says what it received
     instead of "check the internet connection" (`components/invoices/remittanceApi.ts`).
   - Reads **Medicaid (eMedNY) remittance statements** and **MVP "Claim Details"
-    pages** (provider portal, printed to PDF, one claim each). Scanned paper is
-    refused. A file is also refused if any line cannot be read or the lines do
-    not add up to the total printed on it; nothing is ever half-read.
+    pages** (provider portal, printed to PDF, one claim each). A file is refused if
+    any line cannot be read or the lines do not add up to the total printed on
+    it; nothing is ever half-read.
+  - **Scanned Medicaid statements work too** (2026-12-29), with every page in the
+    scan (the days are often on the back). The pages are read 2 to 5 times with
+    the picture prepared differently (`lib/remittance/scanText.ts`, on this
+    server, nothing sent out); a value counts only when most readings agree, and
+    the file only when the lines add up to the printed total AND number of claims
+    (`scanParse.ts`). Takes a minute or two; the page keeps asking until it is
+    done. A missing page is named. The person saving is asked to compare the dates
+    with the paper, because no printed total covers dates. Scanned MVP pages and
+    other letters are still refused.
   - Nothing is stored until **Save**. The PDF itself is never stored, only its
     lines (`RemittanceStatement`, `RemittanceLine`). The same file cannot be
     saved twice. Removing one takes its payments back out.

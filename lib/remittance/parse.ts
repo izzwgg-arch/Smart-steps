@@ -2,6 +2,7 @@
  * Reads what an insurance paid, from its PDF's text lines (see pdfText.ts).
  * Two layouts are known: an eMedNY (New York Medicaid) remittance statement,
  * and a claim's "Claim Details" page printed from the MVP provider portal.
+ * A scanned statement has no text in it; scanParse.ts reads that.
  *
  * A Medicaid statement lists one line per child, service day and procedure code:
  *
@@ -66,13 +67,11 @@ export function countsAsPaid(status: string): boolean {
   return status === 'PAID' || status === 'ADJT' || status === 'VOID'
 }
 
+/** The PDF holds pictures of the pages and (almost) no text: see scanText.ts. */
+export const isScan = (textLines: string[]) => textLines.join('').replace(/\s/g, '').length < 300
+
 export function parseRemittance(textLines: string[]): ParseResult {
   const text = textLines.join('\n')
-  if (text.replace(/\s/g, '').length < 300) {
-    return fail(
-      'This PDF is a scanned picture, so it cannot be read. Download it from the insurance website and upload that file.'
-    )
-  }
   if (/MVP Health Care/i.test(text) && /Claim Details/i.test(text)) return parseMvpClaim(textLines, text)
   if (/REMITTANCE NO/.test(text)) return parseMedicaid(textLines, text)
   return fail('This is not a Medicaid (eMedNY) remittance statement or an MVP Claim Details page.')

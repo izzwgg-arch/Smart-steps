@@ -383,6 +383,27 @@ tables, idempotent). The Tracker feed queries them, so restarting without them
 breaks the Tracker's hours. `package.json` changed too (`pdfjs-dist`, pinned to
 5.6.205 because 5.7 needs Node 22), so the install step is required.
 
+**Reading scanned statements** (`lib/remittance/scanText.ts`, 2026-12-29) uses
+`@napi-rs/canvas`, `tesseract.js` and `@tesseract.js-data/eng` (exact versions,
+no schema change, no system packages). So its first deploy needs the full
+`npm install` too. Things that cost time and must stay as they are:
+
+- All three plus `pdfjs-dist` stay in `serverComponentsExternalPackages`.
+- `createWorker` needs its `errorHandler`: without one an OCR failure is thrown
+  where nothing can catch it, or is waited for forever.
+- `@napi-rs/canvas` applies the current transform to `putImageData` (browsers do
+  not). Reset it first, or half the page is painted over.
+- pdf.js can have only ONE file open in the process: closing one empties shared
+  caches and silently freezes any other being drawn. Every use goes through
+  `withPdfjs()` (`pdfText.ts`); found because the page's own repeat requests
+  stopped the scan they were waiting for.
+- One scan is read at a time and the result is kept in memory for an hour, keyed
+  by the file's hash: preview answers 202 `{ reading: true }` after 50 s (nginx
+  gives up at 120 s) and the page asks again. This relies on the app being ONE
+  process (PM2 fork mode).
+- Never accept a scan on fewer than two agreeing readings, or without the
+  printed total and claim count matching.
+
 ### If the change includes a Prisma migration
 
 **`prisma migrate deploy` is NOT usable on this server (verified 2026-09-23).**

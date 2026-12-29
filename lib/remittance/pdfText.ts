@@ -12,7 +12,28 @@ export function isPdf(buf: Uint8Array): boolean {
   return buf.length > 8 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46
 }
 
-export async function pdfTextLines(buf: Uint8Array): Promise<string[]> {
+/**
+ * One PDF at a time. pdf.js keeps caches for the whole process and empties them
+ * whenever a file is closed; another file being read just then stops for good,
+ * without an error. On globalThis, because every route has its own copy of this
+ * module but they all share pdf.js.
+ */
+const MAX_TURN_MS = 2 * 60 * 1000
+const turn = globalThis as { pdfjsTurn?: Promise<unknown> }
+export function withPdfjs<T>(use: () => Promise<T>): Promise<T> {
+  const result = (turn.pdfjsTurn ?? Promise.resolve()).then(use)
+  // A broken file must not keep the turn for ever.
+  let timer: ReturnType<typeof setTimeout>
+  const enough = (turn.pdfjsTurn ?? Promise.resolve()).then(
+    () => new Promise((done) => (timer = setTimeout(done, MAX_TURN_MS)))
+  )
+  turn.pdfjsTurn = Promise.race([result.catch(() => undefined), enough]).finally(() => clearTimeout(timer))
+  return result
+}
+
+export const pdfTextLines = (buf: Uint8Array): Promise<string[]> => withPdfjs(() => textLines(buf))
+
+async function textLines(buf: Uint8Array): Promise<string[]> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   // Copied, because pdf.js takes ownership of the buffer it is given.
   const task = pdfjs.getDocument({
