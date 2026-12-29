@@ -309,6 +309,14 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-29**: scanned Medicaid statements (`64a523f`) and the "SV mismatch"
+  flag (`052efb3`, finished 2026-12-22), user-approved, no schema change, three
+  new packages (`npm install --legacy-peer-deps`, then
+  `git checkout -- package-lock.json`). Checked with the reading code run on the
+  server: a 57-line scan in 77 s, a 208-line one in 182 s, both equal to their
+  printed totals, about 2.5 GB of memory while reading. Not clicked through in
+  the live page. Backup: `/root/deploy-backups/20261229_222107_scanned_statements/`
+  (`.next` and the commit).
 - **2026-12-14 (later)**: "Date differs" pairing of a payment under a nearby
   date with its unpaid timesheet (`3ba3c70`), user-approved, no schema or
   package change. Backup: `/root/deploy-backups/20261214_193533_datediffers/`.
