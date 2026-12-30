@@ -15,7 +15,7 @@ export interface SvSheet {
   id: string
   clientId: string
   isBCBA: boolean
-  /** Sheet-level service type (BCBA sheets). */
+  /** Sheet-level service type (BCBA sheets). Null on sheets that store it per entry, which is how the form saves them. */
   serviceType: string | null
   /** YYYY-MM-DD, inclusive. */
   startDate: string
@@ -72,9 +72,12 @@ export function findSvMismatches(sheets: SvSheet[], entries: SvEntry[]): Record<
       details.push({ date: e.date, startTime: e.startTime, endTime: e.endTime, missingOn })
     }
 
-    // BCBA sheets whose work is not supervision only matter for entries they
-    // hold themselves (a stray per-entry "Supervision" note still counts).
-    const isSupervisionSheet = sheet.isBCBA ? sheet.serviceType === 'Supervision' : true
+    // A BCBA sheet typed as something other than supervision only matters for
+    // entries it holds itself. A sheet with no type stores the type per entry,
+    // so it can carry supervision and must be checked for missing hours.
+    const isSupervisionSheet = sheet.isBCBA
+      ? !sheet.serviceType || sheet.serviceType === 'Supervision'
+      : true
 
     for (const e of unmatched) {
       if (e.timesheetId === sheet.id) {

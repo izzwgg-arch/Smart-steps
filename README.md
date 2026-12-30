@@ -123,7 +123,10 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     unmatched shows an amber "SV mismatch" badge on both lists (hover for the
     days and times), and approving such a timesheet asks for confirmation first
     (it warns, it does not block). Rejected and deleted timesheets count for
-    nothing. Logic in `lib/supervisionMismatch.ts` (pure, tested via
+    nothing. BCBA sheets store the service type per entry (sheet-level type is
+    null), so every untyped BCBA sheet covering the day is checked too
+    (2026-12-30). Which BCBA is named on each side is not compared.
+    Logic in `lib/supervisionMismatch.ts` (pure, tested via
     `npm run test:sv-mismatch`) + `lib/server/supervisionMismatch.ts`.
 - **Parent ABC notes**: Per-row behavior tracking (Antecedent / Behavior /
   Consequence on every line, not one behavior per sheet)

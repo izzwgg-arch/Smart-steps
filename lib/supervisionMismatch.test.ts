@@ -110,3 +110,12 @@ test('a non-supervision BCBA sheet is not flagged for coverage, but its own stra
     ],
   })
 })
+
+test('a BCBA sheet that stores the service type per entry is flagged for a missing SV', () => {
+  const untyped = bcbaSheet({ serviceType: null })
+  const result = findSvMismatches([regularSheet(), untyped], [sv()])
+  const expected = [{ date: '2026-12-16', startTime: '14:00', endTime: '15:00', missingOn: 'BCBA' }]
+  assert.deepEqual(result['ts-bcba'], expected)
+  assert.deepEqual(result['ts-reg'], expected)
+  assert.deepEqual(findSvMismatches([regularSheet(), untyped], [sv(), bcbaSv()]), {})
+})

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { toDateOnlyString } from '@/lib/insuranceCodes/dateOnly'
+import { parseDateOnly, toDateOnlyString } from '@/lib/insuranceCodes/dateOnly'
 import { normalizeInsuranceCodesServiceType } from '@/lib/insuranceCodes/normalizeServiceType'
 import { findSvMismatches, type SvEntry, type SvMismatchDetail, type SvSheet } from '@/lib/supervisionMismatch'
 
@@ -24,22 +24,31 @@ export async function getSupervisionMismatches(
       serviceType: true,
       startDate: true,
       endDate: true,
+      entries: { select: { date: true } },
     },
   })
   if (sheetsRaw.length === 0) return {}
 
-  const sheets: SvSheet[] = sheetsRaw.map((s) => ({
-    id: s.id,
-    clientId: s.clientId,
-    isBCBA: s.isBCBA,
-    serviceType: s.serviceType,
-    startDate: toDateOnlyString(s.startDate),
-    endDate: toDateOnlyString(s.endDate),
-  }))
+  // Some sheets hold entries dated outside their own header dates, so each
+  // sheet's range is stretched to cover the entries it actually has.
+  const sheets: SvSheet[] = sheetsRaw.map((s) => {
+    const days = [s.startDate, s.endDate, ...s.entries.map((e) => e.date)].map(toDateOnlyString).sort()
+    return {
+      id: s.id,
+      clientId: s.clientId,
+      isBCBA: s.isBCBA,
+      serviceType: s.serviceType,
+      startDate: days[0],
+      endDate: days[days.length - 1],
+    }
+  })
 
   const clientIds = Array.from(new Set(sheets.map((s) => s.clientId)))
-  const windowStart = sheetsRaw.reduce((min, s) => (s.startDate < min ? s.startDate : min), sheetsRaw[0].startDate)
-  const windowEnd = sheetsRaw.reduce((max, s) => (s.endDate > max ? s.endDate : max), sheetsRaw[0].endDate)
+  // Whole days, because stored dates carry different times of day (some headers
+  // are UTC midnight, entries are New York midnight).
+  const windowStart = parseDateOnly(sheets.reduce((min, s) => (s.startDate < min ? s.startDate : min), sheets[0].startDate))
+  const windowEnd = parseDateOnly(sheets.reduce((max, s) => (s.endDate > max ? s.endDate : max), sheets[0].endDate))
+  windowEnd.setDate(windowEnd.getDate() + 1)
 
   // Both sides' candidate supervision entries for these clients in the window.
   // Regular sheets mark supervision per entry (notes "SV"); BCBA sheets mark it
@@ -47,7 +56,7 @@ export async function getSupervisionMismatches(
   // so every BCBA entry is fetched and normalized below, as calcUsage does.
   const entriesRaw = await prisma.timesheetEntry.findMany({
     where: {
-      date: { gte: windowStart, lte: windowEnd },
+      date: { gte: windowStart, lt: windowEnd },
       timesheet: {
         deletedAt: null,
         status: { not: 'REJECTED' },
