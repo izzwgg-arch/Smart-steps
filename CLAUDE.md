@@ -309,6 +309,11 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-30 (later)**: a timesheet with an SV mismatch can no longer be
+  approved (`d9ecfb5`) — the approve is refused with the mismatched days
+  listed; until then it only warned with an "Approve anyway" option. User
+  asked for the hard block the same day. No schema or package change. Backup:
+  `/root/deploy-backups/20261230_svblock/`.
 - **2026-12-30**: SV mismatch flag now also marks BCBA timesheets that are
   missing a therapist's SV (`8bc3fd7`), user-approved, no schema or package
   change. User decided the same day: SVs whose two timesheets name different
