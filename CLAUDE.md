@@ -309,6 +309,11 @@ clear on refresh. Judge them by whether the log keeps growing, not by presence.
 
 ### Deploy history
 
+- **2026-12-30**: SV mismatch flag now also marks BCBA timesheets that are
+  missing a therapist's SV (`8bc3fd7`), user-approved, no schema or package
+  change. User decided the same day: SVs whose two timesheets name different
+  BCBAs stay unflagged. Backup:
+  `/root/deploy-backups/20261230_160510_svmismatch/`.
 - **2026-12-29**: scanned Medicaid statements (`64a523f`) and the "SV mismatch"
   flag (`052efb3`, finished 2026-12-22), user-approved, no schema change, three
   new packages (`npm install --legacy-peer-deps`, then
