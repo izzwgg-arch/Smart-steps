@@ -121,8 +121,10 @@ A comprehensive web application for managing ABA (Applied Behavior Analysis) ope
     same client, date and exact start/end times on both the therapist's
     timesheet (an `SV` entry) and the BCBA's supervision timesheet. Anything
     unmatched shows an amber "SV mismatch" badge on both lists (hover for the
-    days and times), and approving such a timesheet asks for confirmation first
-    (it warns, it does not block). Rejected and deleted timesheets count for
+    days and times), and a timesheet with a mismatch **cannot be approved**
+    (since 2026-12-30; until then it only warned): the approve is refused with
+    the mismatched days listed — fix the SV times on one side, then approve.
+    Rejected and deleted timesheets count for
     nothing. BCBA sheets store the service type per entry (sheet-level type is
     null), so every untyped BCBA sheet covering the day is checked too
     (2026-12-30). Which BCBA is named on each side is not compared.

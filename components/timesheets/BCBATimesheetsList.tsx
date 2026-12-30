@@ -266,21 +266,12 @@ export function BCBATimesheetsList({ isArchive = false }: { isArchive?: boolean 
 
   // Submit button removed - replaced with Approve/Reject workflow
 
-  const handleApprove = async (id: string, confirmSvMismatch = false) => {
+  const handleApprove = async (id: string) => {
     try {
       const url = `/api/timesheets/${id}/approve`
-      console.log('[APPROVE BCBA] Request:', { url, method: 'POST', confirmSvMismatch })
+      console.log('[APPROVE BCBA] Request:', { url, method: 'POST' })
 
-      const res = await fetch(
-        url,
-        confirmSvMismatch
-          ? {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ confirmSvMismatch: true }),
-            }
-          : { method: 'POST' }
-      )
+      const res = await fetch(url, { method: 'POST' })
       const data = await res.json()
 
       console.log('[APPROVE BCBA] Response:', {
@@ -294,10 +285,8 @@ export function BCBATimesheetsList({ isArchive = false }: { isArchive?: boolean 
         toast.success('Timesheet approved and queued for email')
         fetchTimesheets()
       } else if (data.code === 'SV_MISMATCH') {
-        const proceed = confirm(`${data.message}\n\nApprove anyway?`)
-        if (proceed) {
-          await handleApprove(id, true)
-        }
+        // The native dialog keeps the multi-line mismatch list readable.
+        alert(data.message)
       } else {
         const errorMsg = data.message || data.error || `Failed to approve timesheet (${res.status})`
         console.error('[APPROVE BCBA] Error:', { status: res.status, code: data.code, message: data.message, details: data.details })

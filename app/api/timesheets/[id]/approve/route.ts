@@ -124,38 +124,30 @@ export async function POST(
       )
     }
 
-    // Warn, without blocking, when the supervision hours on this timesheet do
-    // not line up exactly with the counterpart timesheet (therapist SV entry
-    // vs BCBA supervision entry). The client re-sends with confirmSvMismatch
-    // after the user confirms. A checker failure must never block approval.
-    let confirmSvMismatch = false
+    // A timesheet whose supervision hours do not line up exactly with the
+    // counterpart timesheet (therapist SV entry vs BCBA supervision entry)
+    // cannot be approved: fix the times on one side first. A checker failure
+    // must never block approval.
     try {
-      const body = await request.json()
-      confirmSvMismatch = body?.confirmSvMismatch === true
-    } catch {
-      // No body sent — nothing confirmed yet.
-    }
-    if (!confirmSvMismatch) {
-      try {
-        const mismatches = (await getSupervisionMismatches([resolvedParams.id]))[resolvedParams.id] || []
-        if (mismatches.length > 0) {
-          return NextResponse.json(
-            {
-              ok: false,
-              code: 'SV_MISMATCH',
-              message:
-                'Supervision hours on this timesheet do not match the ' +
-                (timesheet.isBCBA ? "therapist's timesheet" : "BCBA's timesheet") +
-                ':\n' +
-                mismatches.map(describeSvMismatch).join('\n'),
-              svMismatches: mismatches,
-            },
-            { status: 409 }
-          )
-        }
-      } catch (svError) {
-        console.error('[APPROVE TIMESHEET] SV mismatch check failed (non-blocking):', svError)
+      const mismatches = (await getSupervisionMismatches([resolvedParams.id]))[resolvedParams.id] || []
+      if (mismatches.length > 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: 'SV_MISMATCH',
+            message:
+              'Cannot approve: supervision hours on this timesheet do not match the ' +
+              (timesheet.isBCBA ? "therapist's timesheet" : "BCBA's timesheet") +
+              ':\n' +
+              mismatches.map(describeSvMismatch).join('\n') +
+              '\nFix the SV times on one side, then approve.',
+            svMismatches: mismatches,
+          },
+          { status: 409 }
+        )
       }
+    } catch (svError) {
+      console.error('[APPROVE TIMESHEET] SV mismatch check failed (non-blocking):', svError)
     }
 
     // Transactional approval + queue
